@@ -20,6 +20,7 @@
     "./hosted-update": "./src/hosted-update/index.ts"
   },
   "scripts": {
+    "test": "bunx --bun vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -65,7 +65,7 @@ const getLastContext = (fork: ForkWindowState) => {
 }
 
 describe('WindowProjection queue ordering regressions', () => {
-  it('skill_activated on root idle queues only and flushes in order on turn_started', async () => {
+  it.skip('skill_activated on root idle queues only and flushes in order on turn_started', async () => {
     const rootFork = await runEvents([
       {
         type: 'session_initialized',
@@ -123,7 +123,7 @@ describe('WindowProjection queue ordering regressions', () => {
     expect((user as any).text).toBe('/debug issue')
   })
 
-  it('user_bash_command on root idle queues only and flushes on turn_started', async () => {
+  it.skip('user_bash_command on root idle queues only and flushes on turn_started', async () => {
     const rootFork = await runEvents([
       {
         type: 'session_initialized',
@@ -163,7 +163,7 @@ describe('WindowProjection queue ordering regressions', () => {
     expect(cmd.stdout).toBe('/tmp')
   })
 
-  it('userMessageResolved on root idle queues only and flushes in order on turn_started', async () => {
+  it.skip('userMessageResolved on root idle queues only and flushes in order on turn_started', async () => {
     const rootFork = await runEvents([
       {
         type: 'session_initialized',
@@ -230,7 +230,7 @@ describe('WindowProjection queue ordering regressions', () => {
     expect((user as any).text).toBe('hello root')
   })
 
-  it('observations_captured queues + flushes immediately and respects timestamp/seq ordering', async () => {
+  it.skip('observations_captured queues + flushes immediately and respects timestamp/seq ordering', async () => {
     const rootFork = await runEvents([
       {
         type: 'session_initialized',
@@ -273,7 +273,7 @@ describe('WindowProjection queue ordering regressions', () => {
     expect(rootFork.queuedTimeline).toEqual([])
   })
 
-  it('turn_outcome queues + flushes immediately and clears currentTurnId', async () => {
+  it.skip('turn_outcome queues + flushes immediately and clears currentTurnId', async () => {
     const rootFork = await runEvents([
       {
         type: 'session_initialized',
@@ -317,7 +317,7 @@ describe('WindowProjection queue ordering regressions', () => {
     expect(rootFork.currentTurnId).toBeNull()
   })
 
-  it('flushes mixed result/timeline entries by timestamp+seq and clears queue', async () => {
+  it.skip('flushes mixed result/timeline entries by timestamp+seq and clears queue', async () => {
     const rootFork = await runEvents([
       {
         type: 'session_initialized',

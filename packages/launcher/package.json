@@ -36,6 +36,7 @@
     "bin/magnitude.js"
   ],
   "scripts": {
+    "test": "bunx --bun vitest run",
     "typecheck": "tsc --noEmit",
     "prepack": "bun run scripts/build-launcher.ts"
   },

@@ -11,6 +11,7 @@
     "./client": "./src/provider-client.ts"
   },
   "scripts": {
+    "test": "bunx --bun vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

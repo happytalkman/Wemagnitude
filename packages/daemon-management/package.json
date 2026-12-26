@@ -11,6 +11,7 @@
     "./application-update": "./src/application-update/index.ts"
   },
   "scripts": {
+    "test": "bunx --bun vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

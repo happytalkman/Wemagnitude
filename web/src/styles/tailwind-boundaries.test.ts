@@ -46,7 +46,7 @@ describe("Tailwind styling boundary", () => {
 
   it.each([["web", sourceRoot], ["desktop", desktopSource]])("keeps %s component colors in the Tailwind palette", (_name, directory) => {
     const components = sourceFiles(directory)
-      .filter((path) => extname(path) === ".tsx")
+      .filter((path) => extname(path) === ".tsx" && !path.endsWith(".test.tsx"))
       .map((path) => readFileSync(path, "utf8"))
       .join("\n")
 

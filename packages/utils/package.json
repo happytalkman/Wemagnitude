@@ -23,7 +23,7 @@
     "./log-file": "./src/log-file.ts"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "bunx --bun vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

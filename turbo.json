@@ -7,6 +7,7 @@
       "outputs": ["dist/**", "bin/**"]
     },
     "typecheck": {},
+    "test": { "cache": false },
     "dev": {
       "cache": false,
       "persistent": true

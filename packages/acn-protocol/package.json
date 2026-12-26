@@ -14,6 +14,7 @@
     "./acn-identity": "./src/acn-identity.ts"
   },
   "scripts": {
+    "test": "bunx --bun vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
