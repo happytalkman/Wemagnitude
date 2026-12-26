@@ -35,10 +35,10 @@ use crate::{Serving, media, or_shutdown, shutdown_triggered, until_shutdown, wir
 const LOCAL_THINKING_SIGNATURE: &str = "magnitude-local-v1";
 
 pub use schema::{
-    AnthropicToolChoice, Content, ContentBlock, CountTokensRequest, CountTokensResponse,
-    CustomTool, CustomToolType, ErrorBody, ErrorEnvelope, ImageSource, Message, MessageResponse,
-    MessagesRequest, OutputConfig, ResponseContentBlock, Role, SystemBlock, SystemPrompt, Thinking,
-    ToolResultBlock, ToolResultContent, UsageResponse,
+    AnthropicOutputFormat, AnthropicToolChoice, Content, ContentBlock, CountTokensRequest,
+    CountTokensResponse, CustomTool, CustomToolType, ErrorBody, ErrorEnvelope, ImageSource,
+    Message, MessageResponse, MessagesRequest, OutputConfig, ResponseContentBlock, Role,
+    SystemBlock, SystemPrompt, Thinking, ToolResultBlock, ToolResultContent, UsageResponse,
 };
 
 /// The Anthropic Messages wire types, in a module of their own for the lint
@@ -108,6 +108,15 @@ mod schema {
     pub struct OutputConfig {
         #[schema(nullable = false)]
         pub effort: Option<ReasoningEffortRequest>,
+        /// The JSON the reply's text must be.
+        #[schema(nullable = false)]
+        pub format: Option<AnthropicOutputFormat>,
+    }
+
+    #[derive(Debug, Deserialize, ToSchema)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    pub enum AnthropicOutputFormat {
+        JsonSchema { schema: Map<String, Value> },
     }
 
     #[derive(Debug, Deserialize, ToSchema)]
@@ -503,11 +512,20 @@ fn adapt_input(request: CountTokensRequest) -> Result<AdaptedInput, ApiError> {
         Some(AnthropicToolChoice::None) => (ToolChoice::None, false),
     };
     let tools = Tools::new(definitions, choice, parallel).map_err(invalid)?;
-    let effort = request
+    let (effort, format) = request
         .output_config
-        .and_then(|config| config.effort)
-        .map(|effort| effort.normalize())
-        .transpose()?;
+        .map_or((None, None), |config| (config.effort, config.format));
+    let output = match format {
+        None => OutputFormat::Text,
+        // Anthropic's schema carries no name; the engine only labels it with one.
+        Some(AnthropicOutputFormat::JsonSchema { schema }) => OutputFormat::JsonSchema {
+            name: "output".into(),
+            schema: JsonSchema::new(schema).map_err(|error| {
+                ApiError::invalid(format!("output_config.format.schema: {error}"))
+            })?,
+        },
+    };
+    let effort = effort.map(|effort| effort.normalize()).transpose()?;
     if effort == Some("none") {
         return Err(ApiError::invalid(
             "output_config.effort must select an enabled reasoning behavior",
@@ -539,7 +557,7 @@ fn adapt_input(request: CountTokensRequest) -> Result<AdaptedInput, ApiError> {
             conversation,
             tools,
             reasoning,
-            output: OutputFormat::Text,
+            output,
             template_arguments: Map::new(),
         },
         reasoning_budget: budget,

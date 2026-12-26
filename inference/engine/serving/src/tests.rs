@@ -16,6 +16,7 @@ use magnitude_chat::reasoning::{EffortDomain, EffortMapping, ReasoningProfile};
 use magnitude_chat::request::{
     Entry, OutputFormat, PromptCache, SamplingControls, ToolCall, UserPart,
 };
+use magnitude_chat::schema::JsonSchema;
 use magnitude_chat::{
     ChatError, ChatInput, EndOfGeneration, GenerationRequest, ReasoningIntent, TokenId, ToolChoice,
 };
@@ -1628,6 +1629,69 @@ fn every_protocol_partitions_the_prompt_cache_by_cache_salt() {
     assert_eq!(chat(uncached).unwrap(), PromptCache::Disabled);
 }
 
+/// `schema` as each protocol's structured-output request, in the order of [`on_every_protocol`].
+fn structured_on_every_protocol(model: &str, schema: &Value) -> [Exchange; 3] {
+    let mut exchanges = on_every_protocol(model, false);
+    let fields = [
+        ("response_format", json!({ "type": "json_schema", "json_schema": { "name": "output", "schema": schema } })),
+        ("text", json!({ "format": { "type": "json_schema", "name": "output", "schema": schema } })),
+        ("output_config", json!({ "format": { "type": "json_schema", "schema": schema } })),
+    ];
+    for ((_, _, request), (field, value)) in exchanges.iter_mut().zip(fields) {
+        request[field] = value;
+    }
+    exchanges
+}
+
+#[tokio::test]
+async fn every_protocol_constrains_output_to_the_same_schema() {
+    let schema = json!({
+        "type": "object",
+        "properties": { "city": { "type": "string" } },
+        "required": ["city"],
+        "additionalProperties": false
+    });
+    let expected = OutputFormat::JsonSchema {
+        name: "output".into(),
+        schema: JsonSchema::new(schema.as_object().unwrap().clone()).unwrap(),
+    };
+    for (path, headers, request) in structured_on_every_protocol("test-model", &schema) {
+        let source = Scripted::new(Script::text("{\"city\":\"Paris\"}"));
+        let observed = source.observed.clone();
+        let reply = send(app(source), path, headers, request).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}: {}", reply.body);
+        let requests = observed.requests.lock().unwrap();
+        assert_eq!(requests[0].1.input.output, expected, "{path}");
+    }
+    // A schema the engine cannot read is the client's error, never an unconstrained reply.
+    for (path, headers, request) in structured_on_every_protocol("test-model", &json!({ "type": 5 })) {
+        let source = Scripted::new(Script::text("unused"));
+        let observed = source.observed.clone();
+        let reply = send(app(source), path, headers, request).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{path}: {}", reply.body);
+        assert!(observed.requests.lock().unwrap().is_empty(), "{path}");
+    }
+}
+
+#[test]
+fn anthropic_output_config_combines_format_and_effort_and_refuses_unknown_formats() {
+    let request = |output_config: Value| {
+        serde_json::from_value::<anthropic::MessagesRequest>(json!({
+            "model": "m", "max_tokens": 16, "messages": [{ "role": "user", "content": "hi" }],
+            "output_config": output_config
+        }))
+    };
+    let adapted = |output_config| anthropic::adapt(request(output_config).unwrap()).unwrap().request.input;
+    let format = json!({ "type": "json_schema", "schema": { "type": "object" } });
+    let both = adapted(json!({ "effort": "high", "format": format }));
+    assert!(matches!(both.output, OutputFormat::JsonSchema { .. }));
+    assert_eq!(both.reasoning, ReasoningIntent::Effort { effort: "high".into() });
+    assert_eq!(adapted(json!({ "effort": "high" })).output, OutputFormat::Text);
+    assert_eq!(adapted(json!({ "format": null })).output, OutputFormat::Text);
+    assert!(request(json!({ "format": { "type": "future_format" } })).is_err());
+    assert!(request(json!({ "format": { "type": "json_schema" } })).is_err());
+}
+
 // Every protocol samples with the same defaults, and each keeps the fields
 // its request sets.
 #[test]
@@ -2486,23 +2550,62 @@ async fn non_streaming_chat_assembles_tool_calls_from_the_same_events() {
     assert_eq!(body["choices"][0]["finish_reason"], "tool_calls");
 }
 
-#[tokio::test]
-async fn failure_after_commit_is_an_explicit_stream_error_without_success_sentinel() {
-    let mut script = Script::text("partial");
-    script.failure = Some(ServingError::Request(RequestError::DeviceLost {
+fn failing_after(text: &str, error: RequestError) -> Script {
+    let mut script = Script::text(text);
+    script.failure = Some(ServingError::Request(error));
+    script
+}
+
+fn device_lost() -> RequestError {
+    RequestError::DeviceLost {
         reason: "scripted failure".into(),
-    }));
-    let (status, body) = post_chat(Scripted::new(script), minimal_request()).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(body.contains("event: error"));
-    assert!(!body.contains("data: [DONE]"));
-    let error = stream_json(&body).pop().unwrap();
-    assert_eq!(error["error"]["type"], "server_error");
-    assert_eq!(error["error"]["code"], "device_lost");
-    assert!(error["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("scripted failure"));
+    }
+}
+
+#[tokio::test]
+async fn failure_after_commit_ends_every_protocols_stream_with_its_own_error() {
+    for (path, headers, request) in on_every_protocol("test-model", true) {
+        let source = Scripted::new(failing_after("partial", device_lost()));
+        let reply = send(app(source), path, headers, request).await;
+        let context = format!("{path}: {}", reply.body);
+        assert_eq!(reply.status, StatusCode::OK, "{context}");
+        assert!(reply.body.contains("partial"), "{context}");
+        let last = stream_json(&reply.body).pop().unwrap();
+        // The error is the last event, so nothing after it can read as success.
+        let (error, success) = match path {
+            "/v1/chat/completions" => (&last["error"], "data: [DONE]"),
+            "/v1/responses" => {
+                assert_eq!(last["type"], "response.failed", "{context}");
+                assert_eq!(last["response"]["status"], "failed", "{context}");
+                (&last["response"]["error"], "response.completed")
+            }
+            _ => {
+                assert_eq!(last["type"], "error", "{context}");
+                assert!(last["request_id"].as_str().is_some(), "{context}");
+                (&last["error"], "message_stop")
+            }
+        };
+        assert!(!reply.body.contains(success), "{context}");
+        assert!(error["message"].as_str().unwrap().contains("scripted failure"), "{context}");
+        if path.starts_with("/anthropic") {
+            assert_eq!(error["type"], "api_error", "{context}");
+        } else {
+            assert_eq!(error["type"], "server_error", "{context}");
+            assert_eq!(error["code"], "device_lost", "{context}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn failure_while_collecting_is_an_http_error_on_every_protocol() {
+    for (path, headers, request) in on_every_protocol("test-model", false) {
+        let source = Scripted::new(failing_after("partial", device_lost()));
+        let reply = send(app(source), path, headers, request).await;
+        let context = format!("{path}: {}", reply.body);
+        assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR, "{context}");
+        assert!(!reply.body.contains("partial"), "{context}");
+        assert!(reply.body.contains("scripted failure"), "{context}");
+    }
 }
 
 #[tokio::test]
@@ -3837,6 +3940,70 @@ async fn websocket_admission_holds_permit_until_socket_closes() {
     drop(sockets);
 }
 
+/// Sends each request in turn over one WebSocket and returns the events that answered it.
+async fn websocket_turns(source: Scripted, requests: &[Value]) -> Vec<Vec<Value>> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app(source)).await.unwrap() });
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/v1/responses"))
+        .await
+        .unwrap();
+    let mut turns = Vec::new();
+    for request in requests {
+        socket.send(Message::Text(request.to_string().into())).await.unwrap();
+        let mut events = Vec::<Value>::new();
+        while !events.last().is_some_and(|event| {
+            matches!(event["type"].as_str(), Some("response.completed" | "response.failed" | "error"))
+        }) {
+            let frame = tokio::time::timeout(Duration::from_secs(5), socket.next()).await;
+            let frame = frame.expect("the turn must end").expect("the socket stays open").unwrap();
+            events.push(serde_json::from_str(frame.to_text().unwrap()).unwrap());
+        }
+        turns.push(events);
+    }
+    turns
+}
+
+#[tokio::test]
+async fn websocket_turns_answer_as_http_streams_do_and_outlive_a_refused_request() {
+    let create = |model: &str| json!({ "type": "response.create", "model": model, "input": "hi" });
+    let turns = websocket_turns(
+        Scripted::new(Script::text("hello")),
+        &[create("missing-model"), json!({ "type": "unknown" }), create("test-model")],
+    )
+    .await;
+    assert_eq!(turns[0].len(), 1);
+    assert_eq!(turns[0][0]["status"], 404);
+    assert_eq!(turns[0][0]["error"]["code"], "model_not_found");
+    assert_eq!(turns[1].len(), 1);
+    assert_eq!(turns[1][0]["status"], 400);
+
+    let http = send(
+        app(Scripted::new(Script::text("hello"))),
+        "/v1/responses",
+        &[],
+        json!({ "model": "test-model", "input": "hi", "stream": true }),
+    )
+    .await;
+    let kinds = |events: &[Value]| events.iter().map(|event| event["type"].clone()).collect::<Vec<_>>();
+    assert_eq!(kinds(&turns[2]), kinds(&stream_json(&http.body)));
+    assert_eq!(turns[2].last().unwrap()["response"]["output"][0]["content"][0]["text"], "hello");
+}
+
+#[tokio::test]
+async fn a_failed_websocket_turn_ends_with_its_error_and_keeps_the_connection() {
+    let create = json!({ "type": "response.create", "model": "test-model", "input": "hi" });
+    let source = Scripted::new(failing_after("partial", device_lost()));
+    for events in websocket_turns(source, &[create.clone(), create]).await {
+        let last = events.last().unwrap();
+        assert_eq!(last["type"], "response.failed");
+        assert_eq!(last["response"]["error"]["code"], "device_lost");
+    }
+}
+
 async fn raw_http_post(addr: std::net::SocketAddr, path: &str, body: &str) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -4461,7 +4628,7 @@ mod issue_520_qwen_vision_http {
     }
 
     #[tokio::test]
-    async fn issue_644_tools_and_response_format_work_across_chat_completions_and_responses() {
+    async fn issue_644_tools_and_structured_output_work_on_every_protocol() {
         let host = synthetic_qwen35_host_with_template(include_str!(
             "../../templates/tests/assets/Qwen3.5-4B.jinja"
         ));
@@ -4608,6 +4775,30 @@ mod issue_520_qwen_vision_http {
                 "/v1/responses tools + {text_format} failed: {}",
                 reply.body
             );
+        }
+
+        // 5. /anthropic/v1/messages with tools + output_config.format, generated and counted alike.
+        for path in ["/anthropic/v1/messages", "/anthropic/v1/messages/count_tokens"] {
+            let reply = send(
+                app(),
+                path,
+                ANTHROPIC,
+                json!({
+                    "model": "qwen35-vl",
+                    "max_tokens": 32,
+                    "messages": [{"role": "user", "content": "Weather in Paris?"}],
+                    "tools": [{
+                        "name": "get_weather",
+                        "input_schema": chat_tools[0]["function"]["parameters"]
+                    }],
+                    "output_config": { "format": {
+                        "type": "json_schema",
+                        "schema": json_schema_format["json_schema"]["schema"]
+                    } }
+                }),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::OK, "{path} failed: {}", reply.body);
         }
     }
 }

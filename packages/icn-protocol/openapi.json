@@ -2652,6 +2652,32 @@
           "allowed_tools"
         ]
       },
+      "AnthropicOutputFormat": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "schema",
+              "type"
+            ],
+            "properties": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "json_schema"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "AnthropicToolChoice": {
         "oneOf": [
           {
@@ -10280,6 +10306,10 @@
         "properties": {
           "effort": {
             "$ref": "#/components/schemas/ReasoningEffortRequest"
+          },
+          "format": {
+            "$ref": "#/components/schemas/AnthropicOutputFormat",
+            "description": "The JSON the reply's text must be."
           }
         }
       },

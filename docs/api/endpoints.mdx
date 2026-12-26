@@ -51,4 +51,14 @@ curl http://127.0.0.1:10100/inference/anthropic/v1/messages \
 
 The generated text is in `content[0].text`.
 
+## Structured output
+
+Send a JSON Schema and the generated text is JSON that follows it. A part of the schema that can't be enforced is loosened, so check the result before relying on it. Each API takes the schema in its own field:
+
+| API | Field |
+| --- | --- |
+| Chat Completions | `"response_format": {"type": "json_schema", "json_schema": {"name": "NAME", "schema": SCHEMA}}` |
+| Responses | `"text": {"format": {"type": "json_schema", "name": "NAME", "schema": SCHEMA}}` |
+| Anthropic Messages | `"output_config": {"format": {"type": "json_schema", "schema": SCHEMA}}` |
+
 These examples use macOS and Linux quoting. On Windows, use `curl.exe` with quoting appropriate for your shell, or send the same JSON from your application.

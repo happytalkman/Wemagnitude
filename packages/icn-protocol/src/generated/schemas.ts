@@ -55,6 +55,16 @@ export const AllowedToolsType = S.Literal("allowed_tools")
 export type AllowedToolsType = S.Schema.Type<typeof AllowedToolsType>
 export type AllowedToolsTypeEncoded = S.Schema.Encoded<typeof AllowedToolsType>
 
+export const AnthropicOutputFormat = S.extend(
+  S.Struct({
+    schema: S.extend(S.Struct({}), S.Record({ key: S.String, value: JsonValue })),
+    type: S.Literal("json_schema"),
+  }),
+  S.Record({ key: S.String, value: JsonValue }),
+)
+export type AnthropicOutputFormat = S.Schema.Type<typeof AnthropicOutputFormat>
+export type AnthropicOutputFormatEncoded = S.Schema.Encoded<typeof AnthropicOutputFormat>
+
 export const AnthropicToolChoice = S.Union(
   S.extend(
     S.Struct({
@@ -3240,6 +3250,10 @@ export const OutputConfig = S.extend(
   S.Struct({
     effort: S.optionalWith(
       S.suspend((): S.Schema<ReasoningEffortRequest, ReasoningEffortRequestEncoded> => ReasoningEffortRequest),
+      { exact: true, as: "Option" },
+    ),
+    format: S.optionalWith(
+      S.suspend((): S.Schema<AnthropicOutputFormat, AnthropicOutputFormatEncoded> => AnthropicOutputFormat),
       { exact: true, as: "Option" },
     ),
   }),
