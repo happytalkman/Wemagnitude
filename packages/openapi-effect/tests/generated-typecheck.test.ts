@@ -76,7 +76,8 @@ describe("generated TypeScript", () => {
     ]);
     expect(`${stdout}\n${stderr}`, `${stdout}\n${stderr}`).toBe("\n");
     expect(exitCode).toBe(0);
-  });
+    // A whole compiler run takes about 4 seconds on a CI runner, too close to the default of 5.
+  }, 60_000);
 });
 
 const processCwd = (): string => resolve(import.meta.dirname, "..");
