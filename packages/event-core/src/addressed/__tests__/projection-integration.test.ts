@@ -535,6 +535,34 @@ describe('addressed projection integration', () => {
     }
   })
 
+  test('every snapshot capture stores the entries written since the previous one', async () => {
+    const fixture = await Effect.runPromise(makeCountingAddressedEntryStore)
+    const TestAgent = makeEventEngine<TestEvent>()({
+      name: 'AddressedProjectionRepeatedSnapshotAgent',
+      schemaVersion: 'test',
+      projections: [TestLogProjection],
+      workers: []
+    })
+    const client = await TestAgent.createClient(Layer.succeed(AddressedEntryStore, fixture.store))
+    const stored = () =>
+      Effect.runPromise(fixture.store.load('AddressedLog/messages', 'AddressedLog/messages/entries/entry-0'))
+
+    try {
+      await client.runEffect(Effect.yieldNow())
+      for (const index of [0, 1, 2]) {
+        await client.send({ type: 'append', id: `m${index}`, text: `message ${index}` })
+        await client.runEffect(
+          Effect.flatMap(EventEngineService, (engine) =>
+            engine.captureProjectionSnapshot({ index, timestamp: index }, 'session-1')
+          )
+        )
+        expect(JSON.stringify(Option.getOrNull(await stored()))).toContain(`message ${index}`)
+      }
+    } finally {
+      await client.dispose()
+    }
+  })
+
   test('failed write-through flush aborts the handler commit and reports a framework error', async () => {
     const fixture = await Effect.runPromise(makeFailingFlushCountingAddressedEntryStore)
 

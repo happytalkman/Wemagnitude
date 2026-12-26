@@ -1160,13 +1160,13 @@ export const makeProjectionAddressedRuntime = <TAddressed extends ProjectionAddr
       consumersFor,
 
       flushDirty: Effect.forEach(
-        slots.values(),
+        [...slots.values()],
         (slot) => slot.flushDirty,
         { discard: true }
       ),
 
       reset: Effect.forEach(
-        slots.values(),
+        [...slots.values()],
         (slot) => slot.reset,
         { discard: true }
       )
