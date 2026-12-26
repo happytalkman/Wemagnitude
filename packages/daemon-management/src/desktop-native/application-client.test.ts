@@ -145,7 +145,9 @@ describe.skipIf(process.platform === "win32")("detached launch observation", () 
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "magnitude-launch-observation-" })
       const pidPath = `${directory}/pid`
       const fiber = yield* launchApplicationProcess({ executable: "/bin/sh", arguments: ["-c", 'echo $$ > "$1"; exec sleep 5', "launch-test", pidPath], environment: process.env }, Effect.never).pipe(Effect.forkScoped)
-      const pid = Number(yield* fs.readFileString(pidPath).pipe(Effect.retry(Schedule.spaced("10 millis")), Effect.timeout("2 seconds")))
+      // The file exists before the shell writes to it. An empty read is pid 0, and killing 0 stops this whole process group.
+      const pid = yield* fs.readFileString(pidPath).pipe(Effect.map(Number), Effect.filterOrFail(value => value > 0),
+        Effect.retry(Schedule.spaced("10 millis")), Effect.timeout("2 seconds"))
       yield* Effect.addFinalizer(() => Effect.sync(() => { try { process.kill(pid, "SIGTERM") } catch {} }))
       yield* Fiber.interrupt(fiber)
       expect(() => process.kill(pid, 0)).not.toThrow()
