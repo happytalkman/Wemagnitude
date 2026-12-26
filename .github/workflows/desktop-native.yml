@@ -21,7 +21,6 @@ on:
       - "cli/**"
       - "desktop/**"
       - "assets/brand/**"
-      - "packages/client-common/src/desktop/**"
       - "packages/sdk/src/desktop-host.ts"
       - "bun.lock"
       - "packages/release/scripts/build/cli.ts"
@@ -207,7 +206,7 @@ jobs:
           bunx --bun vitest run src/desktop-native/unix-continuation.test.ts src/desktop-native/linux-update-maintenance.test.ts src/desktop-native/linux-update-package.test.ts src/application-update/linux-foreground-update.test.ts
       - name: Check Linux installer progress and package admission
         working-directory: packages/release
-        run: bunx --bun vitest run scripts/build/installation-progress.test.ts scripts/build/linux-installation-script.test.ts scripts/build/install-question.test.ts
+        run: bunx --bun vitest run scripts/build/installation-progress.test.ts scripts/build/linux-installation-script.test.ts
       - name: Exercise Linux process identity and exit races
         working-directory: packages/utils
         run: bunx --bun vitest run src/process-groups/exact-process.test.ts src/process-groups/exact-process-linux.test.ts

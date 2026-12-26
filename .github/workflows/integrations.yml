@@ -12,7 +12,7 @@ on:
       - "packages/icn-protocol/**"
       - "packages/openapi-effect/**"
       - "packages/roles/**"
-      - "cli/src/harness-connections/**"
+      - "packages/harness-connections/**"
       - "cli/src/commands/**"
       - ".github/workflows/**"
       - "bun.lock"
@@ -40,10 +40,10 @@ jobs:
       - run: bun run --cwd packages/release typecheck
       - run: bun scripts/check-sdk-boundary.ts
       - run: bun packages/daemon-management/scripts/build-native.ts
-      - run: bunx --bun vitest run packages/sdk packages/daemon-management packages/release packages/acn-protocol
+      - run: bunx --bun vitest run packages/sdk packages/daemon-management packages/release packages/acn-protocol packages/harness-connections
       # Allocate against the public GitHub release baseline; nothing is committed.
       - run: bun packages/release/scripts/prepare-release.ts
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: bunx --bun vitest run src/harness-connections src/commands
+      - run: bunx --bun vitest run src/commands
         working-directory: cli
