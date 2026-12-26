@@ -95,7 +95,6 @@ jobs:
           src/desktop-native/mac-installer-helper.test.ts
           src/desktop-native/mac-headless-installation-admission.test.ts
           src/desktop-native/unix-continuation.test.ts
-          src/desktop-native/guarded-command.test.ts
           src/application-update/mac-*.test.ts
 
   macos-signed-installer:
@@ -205,7 +204,7 @@ jobs:
         run: |
           systemctl --user show-environment > /dev/null
           bunx --bun vitest run src/desktop-native/native.test.ts src/desktop-native/owned-child.test.ts src/desktop-native/login-startup.test.ts
-          bunx --bun vitest run src/desktop-native/unix-continuation.test.ts src/desktop-native/guarded-command.test.ts src/desktop-native/linux-update-maintenance.test.ts src/desktop-native/linux-update-package.test.ts src/application-update/linux-foreground-update.test.ts
+          bunx --bun vitest run src/desktop-native/unix-continuation.test.ts src/desktop-native/linux-update-maintenance.test.ts src/desktop-native/linux-update-package.test.ts src/application-update/linux-foreground-update.test.ts
       - name: Check Linux installer progress and package admission
         working-directory: packages/release
         run: bunx --bun vitest run scripts/build/installation-progress.test.ts scripts/build/linux-installation-script.test.ts scripts/build/install-question.test.ts

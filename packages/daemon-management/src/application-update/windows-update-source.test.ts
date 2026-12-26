@@ -1,9 +1,10 @@
 import { FileSystem } from "@effect/platform"
 import { BunContext } from "@effect/platform-bun"
 import { Effect, Schema } from "effect"
+import { execFileSync } from "node:child_process"
 import { createHash, generateKeyPairSync } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
@@ -50,7 +51,12 @@ describe.skipIf(process.platform !== "win32")("Windows installer staging", () =>
         const fs = yield* FileSystem.FileSystem
         const addon = fileURLToPath(new URL("../../dist/native/win32-x64/desktop-host.node", import.meta.url))
         const permissions = windowsPrivateFilePermissions(addon)
-        if (scenario === "inherited") yield* fs.makeDirectory(join(directory, "updates"), { mode: 0o700 })
+        if (scenario === "inherited") {
+          const updates = join(directory, "updates")
+          yield* fs.makeDirectory(updates, { mode: 0o700 })
+          // An elevated account's new folders belong to Administrators; an ordinary account's belong to the user.
+          execFileSync("icacls", [updates, "/setowner", userInfo().username])
+        }
         expect(yield* recoverWindowsUpdateDirectory(addon, directory)).toBe(scenario === "inherited")
         const store = yield* makePreparedUpdateStore({ dataDirectory: directory, target: manifest.artifact.target,
           trustedPublishers: new Map([["test", publisher.publicKey]]) }).pipe(Effect.provide(permissions))

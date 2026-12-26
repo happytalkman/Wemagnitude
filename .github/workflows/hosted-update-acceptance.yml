@@ -7,6 +7,7 @@ on:
       - '.github/workflows/hosted-update-acceptance.yml'
       - 'desktop/src/*update*'
       - 'cli/src/startup/*update*'
+      - 'packages/daemon-management/src/application-update/**'
       - 'packages/daemon-management/src/desktop-native/*update*'
       - 'packages/daemon-management/native/windows-update*'
       - 'packages/release/native/windows-installer*'
@@ -239,9 +240,9 @@ jobs:
       - name: Exercise signed requests and update ownership on the native runtime
         # Installation skips scripts; protocol/build identities must exist before imports.
         run: bun run packages/version/scripts/generate-version.ts
-      - name: Test signed requests and update ownership on the native runtime
+      - name: Test the desktop's update settings
         working-directory: desktop
-        run: bunx --bun vitest run src/update-identity.test.ts src/update-preferences.test.ts src/update-schedule.test.ts src/application-update.test.ts
+        run: bunx --bun vitest run src/update-
       - name: Verify bounded installer transfers and interrupted range recovery
         run: bunx --bun vitest run packages/release/src/artifact-download.test.ts packages/release/src/hosted-update/installer-download.test.ts packages/release/src/hosted-update/release-candidate.test.ts packages/release/src/hosted-update/publication.test.ts
       - name: Validate Windows private key permissions with native ACLs
@@ -265,6 +266,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Native permission acceptance failed' }
           } finally { Pop-Location }
       - name: Validate package permission regressions
+        if: runner.os == 'Linux'
         working-directory: packages/release
         run: bunx --bun vitest run scripts/build/desktop-linux.test.ts
       - name: Verify real Debian package rollback restores application admission
@@ -292,10 +294,11 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: packages/daemon-management
         run: bunx --bun vitest run src/desktop-native/windows-update-handoff.test.ts
-      - name: Verify Windows installer staging and rejection
-        if: runner.os == 'Windows'
-        working-directory: desktop
-        run: bunx --bun vitest run src/windows-update-source.test.ts
+      - name: Test signed requests, update ownership, staging and rejection
+        # Named by folder: vitest ignores a file that no longer exists when others on the command match.
+        # The linux-* and mac-* tests check commands and paths that Windows does not have.
+        working-directory: packages/daemon-management
+        run: bunx --bun vitest run src/application-update ${{ runner.os == 'Windows' && '--exclude "**/linux-*.test.ts" --exclude "**/mac-*.test.ts"' || '' }}
       - name: Verify Windows Authenticode with actual signed and tampered executables
         if: runner.os == 'Windows'
         shell: pwsh
