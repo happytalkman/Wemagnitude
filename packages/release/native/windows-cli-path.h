@@ -255,13 +255,18 @@ static DWORD retire_cli_images(HANDLE directory) {
 
 __declspec(dllexport) DWORD WINAPI InstallCliLauncher(LPCWSTR source, LPCWSTR path) {
   if (!leaseHeld || !source || !path) return ERROR_INVALID_PARAMETER;
-  DWORD error = magnitude_prepare_private_directory(path);
+  LPCWSTR leaf = wcsrchr(path, L'\\');
+  if (!leaf || leaf - path < 3 || leaf - path >= 32768) return ERROR_BAD_PATHNAME;
   HANDLE directory = INVALID_HANDLE_VALUE, incoming = INVALID_HANDLE_VALUE, current = INVALID_HANDLE_VALUE;
-  HANDLE input = INVALID_HANDLE_VALUE;
+  HANDLE input = INVALID_HANDLE_VALUE, parent = INVALID_HANDLE_VALUE;
   WCHAR temporary[32768], retired[128];
   GUID id;
   WCHAR guid[40];
   BOOL moved = FALSE;
+  /* A new account has no Programs folder, and an application installed elsewhere never creates it. */
+  wmemcpy(temporary, path, leaf - path); temporary[leaf - path] = 0;
+  DWORD error = ensure_directory(temporary, &parent);
+  if (!error) error = magnitude_prepare_private_directory(path);
   if (!error) error = open_installation_directory(path, 0, &directory);
   if (!error) error = retire_cli_images(directory);
   if (error) goto done;
@@ -310,6 +315,7 @@ done:
   if (current != INVALID_HANDLE_VALUE) CloseHandle(current);
   if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
   if (directory != INVALID_HANDLE_VALUE) CloseHandle(directory);
+  if (parent != INVALID_HANDLE_VALUE) CloseHandle(parent);
   return error;
 }
 

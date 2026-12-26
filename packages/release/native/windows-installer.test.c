@@ -324,9 +324,9 @@ static void check_cli_launcher(HMODULE library) {
   WCHAR source[32768], directory[32768], executable[32768], command[32768];
   require(GetModuleFileNameW(NULL, source, 32768) > 0, "read mapped fixture image");
   require(GetCurrentDirectoryW(32768, directory) > 0 && wcslen(directory) < 32000, "launcher fixture directory");
-  wcscat(directory, L"\\cli launcher");
+  wcscat(directory, L"\\absent programs folder\\cli launcher");
   swprintf(executable, 32768, L"%ls\\magnitude.exe", directory);
-  require_success(install(source, directory), "publish initial native launcher");
+  require_success(install(source, directory), "publish initial native launcher below a missing folder");
   WCHAR ready_name[128];
   swprintf(ready_name, 128, L"Local\\MagnitudeLauncherTest-%lu", GetCurrentProcessId());
   HANDLE ready = CreateEventW(NULL, TRUE, FALSE, ready_name);
