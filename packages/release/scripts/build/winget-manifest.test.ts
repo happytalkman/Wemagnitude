@@ -28,7 +28,7 @@ describe("WinGet manifest generation", () => {
       "InstallerUrl: https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev/cli%400.3.19/magnitude-desktop-windows-x64-0.3.19.exe",
     )
     expect(installer).toContain("Publisher: Magnitude AI Inc.")
-    expect(installer).toContain("ProductCode: MagnitudeDesktop")
+    expect(installer.split("\n")).toContain("ProductCode: MagnitudeDesktop")
 
     const locale = rendered.files[`${WINGET_PACKAGE_ID}.locale.en-US.yaml`]!
     expect(locale).toContain("Publisher: Magnitude AI Inc.")

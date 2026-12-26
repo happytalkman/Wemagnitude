@@ -57,6 +57,8 @@ export const renderWingetManifests = (raw: WingetManifestInputEncoded): PackageM
     "  SilentWithProgress: /S",
     `  Custom: ${windowsPackageManagerArgument("winget")}`,
     "UpgradeBehavior: install",
+    // winget finds the installed app by this field when it is given a manifest; it does not read the one in AppsAndFeaturesEntries.
+    "ProductCode: MagnitudeDesktop",
     "Commands:",
     "- magnitude",
     `ReleaseDate: ${input.releaseDate}`,
@@ -64,7 +66,6 @@ export const renderWingetManifests = (raw: WingetManifestInputEncoded): PackageM
     "- DisplayName: Magnitude",
     `  Publisher: ${yamlString(input.publisher)}`,
     `  DisplayVersion: ${input.version}`,
-    "  ProductCode: MagnitudeDesktop",
     "Installers:",
     "- Architecture: x64",
     `  InstallerUrl: ${installerUrl}`,

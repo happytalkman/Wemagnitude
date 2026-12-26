@@ -232,6 +232,13 @@ stageFailed:
   SetErrorLevel 1
   Abort "Setup could not complete. Installation files were retained for recovery. Close applications using them and run setup again."
 installed:
+  ; winget and Windows run this for an unattended removal; without it they open the uninstaller's window.
+  ClearErrors
+  WriteRegStr HKCU "${REGKEY}" "QuietUninstallString" '$\"$INSTDIR\Uninstall Magnitude.exe$\" /S'
+  ${If} ${Errors}
+    SetErrorLevel 1
+    Abort "Magnitude is installed, but its unattended removal could not be registered. Run setup again."
+  ${EndIf}
   ; The package manager that ran this setup owns updates. Setup run any other way returns them to the app.
   ClearErrors
   ${GetParameters} $8
