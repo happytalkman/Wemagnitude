@@ -407,6 +407,30 @@ fn minimal_request() -> Value {
     })
 }
 
+type Exchange = (&'static str, &'static [(&'static str, &'static str)], Value);
+
+/// One user message as Chat Completions, Responses and Anthropic Messages requests, in that order.
+fn on_every_protocol(model: &str, stream: bool) -> [Exchange; 3] {
+    let messages = json!([{ "role": "user", "content": "hi" }]);
+    [
+        (
+            "/v1/chat/completions",
+            &[],
+            json!({ "model": model, "messages": messages, "stream": stream }),
+        ),
+        (
+            "/v1/responses",
+            &[],
+            json!({ "model": model, "input": "hi", "stream": stream }),
+        ),
+        (
+            "/anthropic/v1/messages",
+            ANTHROPIC,
+            json!({ "model": model, "max_tokens": 32, "messages": messages, "stream": stream }),
+        ),
+    ]
+}
+
 fn request_from_json(value: Value) -> ChatCompletionRequest {
     serde_json::from_value(value).expect("request must decode")
 }
@@ -2482,79 +2506,151 @@ async fn failure_after_commit_is_an_explicit_stream_error_without_success_sentin
 }
 
 #[tokio::test]
-async fn streaming_context_overflow_uses_protocol_native_http_errors() {
-    let (status, body) = post_chat(Scripted::new(Script::refused(context_overflow())), minimal_request()).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        serde_json::from_str::<Value>(&body).unwrap(),
-        json!({
-            "error": {
-                "message": "prompt is too long: 1 tokens leave no generation capacity in a 1-token context",
-                "type": "invalid_request_error",
-                "param": "messages",
-                "code": "context_length_exceeded"
+async fn context_overflow_uses_protocol_native_http_errors() {
+    let message = "prompt is too long: 1 tokens leave no generation capacity in a 1-token context";
+    for stream in [true, false] {
+        for (path, headers, request) in on_every_protocol("test-model", stream) {
+            let reply = send(
+                app(Scripted::new(Script::refused(context_overflow()))),
+                path,
+                headers,
+                request,
+            )
+            .await;
+            let context = format!("{path} stream={stream}: {}", reply.body);
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{context}");
+            let body: Value = serde_json::from_str(&reply.body).unwrap();
+            assert_eq!(body["error"]["type"], "invalid_request_error", "{context}");
+            assert_eq!(body["error"]["message"], message, "{context}");
+            if path.starts_with("/anthropic") {
+                assert_eq!(body["type"], "error", "{context}");
+                assert!(body["request_id"].as_str().is_some(), "{context}");
+                assert!(reply.headers.contains_key("request-id"), "{context}");
+            } else {
+                let param = if path == "/v1/responses" { "input" } else { "messages" };
+                assert_eq!(body["error"]["code"], "context_length_exceeded", "{context}");
+                assert_eq!(body["error"]["param"], param, "{context}");
             }
-        })
-    );
-
-    let reply = send(
-        app(Scripted::new(Script::refused(context_overflow()))),
-        "/v1/responses",
-        &[],
-        json!({ "model": "test-model", "input": "hi", "stream": true }),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
-    let body: Value = serde_json::from_str(&reply.body).unwrap();
-    assert_eq!(body["error"]["code"], "context_length_exceeded");
-    assert_eq!(body["error"]["param"], "input");
-
-    let reply = send(
-        app(Scripted::new(Script::refused(context_overflow()))),
-        "/anthropic/v1/messages",
-        ANTHROPIC,
-        json!({
-            "model": "test-model",
-            "max_tokens": 32,
-            "stream": true,
-            "messages": [{ "role": "user", "content": "hi" }]
-        }),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
-    let body: Value = serde_json::from_str(&reply.body).unwrap();
-    assert_eq!(body["type"], "error");
-    assert_eq!(body["error"]["type"], "invalid_request_error");
-    assert_eq!(
-        body["error"]["message"],
-        "prompt is too long: 1 tokens leave no generation capacity in a 1-token context"
-    );
-    assert!(body["request_id"].as_str().is_some());
-    assert!(reply.headers.contains_key("request-id"));
+        }
+    }
 }
 
 #[tokio::test]
-async fn engine_admission_refusals_map_to_integration_error_codes() {
-    for (error, status, code) in [
-        (RequestError::Overloaded, StatusCode::SERVICE_UNAVAILABLE, "overloaded"),
+async fn engine_admission_refusals_map_to_integration_error_codes_on_every_protocol() {
+    for (error, code) in [
+        (RequestError::Overloaded, "overloaded"),
         (
             RequestError::InsufficientMemory(magnitude_engine::error::InsufficientMemory {
                 required: 2,
                 available: 1,
             }),
-            StatusCode::SERVICE_UNAVAILABLE,
             "insufficient_memory",
         ),
     ] {
-        let (reply_status, body) = post_chat(
-            Scripted::new(Script::refused(ServingError::Request(error))),
-            minimal_request(),
-        )
-        .await;
-        assert_eq!(reply_status, status);
-        let body: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(body["error"]["code"], code);
+        for stream in [true, false] {
+            for (path, headers, request) in on_every_protocol("test-model", stream) {
+                let source = Scripted::new(Script::refused(ServingError::Request(error.clone())));
+                let reply = send(app(source), path, headers, request).await;
+                let context = format!("{path} stream={stream} {code}: {}", reply.body);
+                assert_eq!(reply.headers[axum::http::header::RETRY_AFTER], "1", "{context}");
+                let body: Value = serde_json::from_str(&reply.body).unwrap();
+                if path.starts_with("/anthropic") {
+                    assert_eq!(reply.status.as_u16(), 529, "{context}");
+                    assert_eq!(body["error"]["type"], "overloaded_error", "{context}");
+                } else {
+                    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE, "{context}");
+                    assert_eq!(body["error"]["code"], code, "{context}");
+                }
+            }
+        }
     }
+}
+
+#[tokio::test]
+async fn one_tool_call_result_projects_onto_every_protocol() {
+    let script = Script::output(tool_call_output());
+    let semantic_name = "lookup";
+    let semantic_arguments = "{}";
+
+    let chat_reply = send(
+        app(Scripted::new(script.clone())),
+        "/v1/chat/completions",
+        &[],
+        json!({
+            "model": "test-model",
+            "messages": [{ "role": "user", "content": "call the tool" }],
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": semantic_name,
+                    "parameters": { "type": "object", "properties": {} }
+                }
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(chat_reply.status, StatusCode::OK);
+    let chat = serde_json::from_str::<Value>(&chat_reply.body).unwrap();
+    let chat_tool = &chat["choices"][0]["message"]["tool_calls"][0];
+    assert_eq!(chat_tool["function"]["name"], semantic_name);
+    assert_eq!(chat_tool["function"]["arguments"], semantic_arguments);
+    assert_eq!(chat["choices"][0]["finish_reason"], "tool_calls");
+    assert_eq!(chat["usage"]["prompt_tokens"], 11);
+    assert_eq!(chat["usage"]["completion_tokens"], 7);
+
+    let responses_reply = send(
+        app(Scripted::new(script.clone())),
+        "/v1/responses",
+        &[],
+        json!({
+            "model": "test-model",
+            "input": "call the tool",
+            "tools": [{
+                "type": "function",
+                "name": semantic_name,
+                "parameters": { "type": "object", "properties": {} }
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(responses_reply.status, StatusCode::OK);
+    let responses = serde_json::from_str::<Value>(&responses_reply.body).unwrap();
+    let function_call = responses["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["type"] == "function_call")
+        .expect("Responses must publish the completed function call");
+    assert_eq!(function_call["name"], semantic_name);
+    assert_eq!(function_call["arguments"], semantic_arguments);
+    assert_eq!(responses["usage"]["input_tokens"], 11);
+    assert_eq!(responses["usage"]["output_tokens"], 7);
+
+    let anthropic_reply = send(
+        app(Scripted::new(script.clone())),
+        "/anthropic/v1/messages",
+        ANTHROPIC,
+        json!({
+            "model": "test-model",
+            "max_tokens": 32,
+            "messages": [{ "role": "user", "content": "call the tool" }],
+            "tools": [{ "name": semantic_name, "input_schema": { "type": "object", "properties": {} } }]
+        }),
+    )
+    .await;
+    assert_eq!(anthropic_reply.status, StatusCode::OK);
+    let anthropic = serde_json::from_str::<Value>(&anthropic_reply.body).unwrap();
+    assert_eq!(anthropic["stop_reason"], "tool_use");
+    let block = anthropic["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["type"] == "tool_use")
+        .expect("Anthropic must publish the completed tool use");
+    assert_eq!(block["name"], semantic_name);
+    assert_eq!(block["input"], serde_json::json!({}));
+    assert_eq!(anthropic["usage"]["input_tokens"], 11);
+    assert_eq!(anthropic["usage"]["output_tokens"], 7);
 }
 
 #[tokio::test]
@@ -3025,26 +3121,39 @@ async fn anthropic_stream_message_delta_carries_cumulative_usage() {
     assert_eq!(message_delta["usage"], cache_hit_usage());
 }
 
+/// Chat Completions and Responses count cached tokens inside the 11 prompt tokens.
+#[tokio::test]
+async fn openai_usage_reports_cache_reads_within_the_prompt() {
+    let [(chat, _, chat_request), (responses, _, responses_request), _] =
+        on_every_protocol("test-model", false);
+    let reply = send(app(cache_hit()), chat, &[], chat_request).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let usage = &serde_json::from_str::<Value>(&reply.body).unwrap()["usage"];
+    assert_eq!(usage["prompt_tokens"], 11);
+    assert_eq!(usage["prompt_tokens_details"]["cached_tokens"], 8);
+
+    let reply = send(app(cache_hit()), responses, &[], responses_request).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let usage = &serde_json::from_str::<Value>(&reply.body).unwrap()["usage"];
+    assert_eq!(usage["input_tokens"], 11);
+    assert_eq!(usage["input_tokens_details"]["cached_tokens"], 8);
+}
+
 #[tokio::test]
 async fn unknown_models_are_not_found_on_every_protocol() {
-    let reply = send(
-        app(Scripted::new(Script::text("hello"))),
-        "/v1/chat/completions",
-        &[],
-        json!({ "model": "other", "messages": [{"role": "user", "content": "hi"}] }),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::NOT_FOUND);
-    assert!(reply.body.contains("model_not_found"));
-    let reply = send(
-        app(Scripted::new(Script::text("hello"))),
-        "/anthropic/v1/messages",
-        ANTHROPIC,
-        json!({ "model": "other", "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}] }),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::NOT_FOUND);
-    assert!(reply.body.contains("not_found_error"));
+    for stream in [true, false] {
+        for (path, headers, request) in on_every_protocol("other", stream) {
+            let reply = send(app(Scripted::new(Script::text("hello"))), path, headers, request).await;
+            let context = format!("{path} stream={stream}: {}", reply.body);
+            assert_eq!(reply.status, StatusCode::NOT_FOUND, "{context}");
+            let body: Value = serde_json::from_str(&reply.body).unwrap();
+            if path.starts_with("/anthropic") {
+                assert_eq!(body["error"]["type"], "not_found_error", "{context}");
+            } else {
+                assert_eq!(body["error"]["code"], "model_not_found", "{context}");
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -3128,31 +3237,32 @@ async fn progress_stream_opens_before_pending_model_binding_finishes() {
 }
 
 #[tokio::test]
-async fn dropping_a_committed_stream_cancels_the_generation() {
-    let mut script = Script::text("first");
-    script.hang = true;
-    let source = Scripted::new(script);
-    let observed = source.observed.clone();
-    let response = app(source)
-        .oneshot(
-            Request::post("/v1/chat/completions")
-                .header("content-type", "application/json")
-                .body(Body::from(minimal_request().to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let mut body = response.into_body();
-    body.frame().await.unwrap().unwrap();
-    drop(body);
-    tokio::time::timeout(Duration::from_secs(1), async {
-        while !observed.cancelled.load(Ordering::Acquire) {
-            tokio::time::sleep(Duration::from_millis(1)).await;
+async fn dropping_a_committed_stream_cancels_the_generation_on_every_protocol() {
+    for (path, headers, request) in on_every_protocol("test-model", true) {
+        let mut script = Script::text("first");
+        script.hang = true;
+        let source = Scripted::new(script);
+        let observed = source.observed.clone();
+        let mut builder = Request::post(path).header("content-type", "application/json");
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
         }
-    })
-    .await
-    .expect("a disconnected client cancels its generation");
+        let response = app(source)
+            .oneshot(builder.body(Body::from(request.to_string())).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let mut body = response.into_body();
+        body.frame().await.unwrap().unwrap();
+        drop(body);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !observed.cancelled.load(Ordering::Acquire) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{path}: a disconnected client cancels its generation"));
+    }
 }
 
 #[tokio::test]
