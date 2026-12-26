@@ -4,7 +4,7 @@ import { formatStorageSize } from "@magnitudedev/client-common"
 import { isValidVersion } from "@magnitudedev/release"
 import { isStandaloneInstallation, updateApplication } from "../server/application"
 import { commandEffect } from "./output"
-import { containerUpdateNotice } from "@magnitudedev/daemon-management/application-update"
+import { externalUpdateNotice } from "@magnitudedev/daemon-management/application-update"
 import { CLI_VERSION } from "../version"
 
 export class UpdateCommandFailed extends Data.TaggedError("UpdateCommandFailed")<{
@@ -69,7 +69,7 @@ export const renderApplicationUpdate = (
 ): string => {
   const pinned = pinnedVersionOf(state)
   // A running check supersedes the previous check's offer or failure; only transfers in progress stay visible.
-  if (state.check._tag === "Checking" && (state.transfer._tag === "Idle" || state.transfer._tag === "Failed" || state.transfer._tag === "Available" || state.transfer._tag === "ImageAvailable")) {
+  if (state.check._tag === "Checking" && (state.transfer._tag === "Idle" || state.transfer._tag === "Failed" || state.transfer._tag === "Available" || state.transfer._tag === "ExternalUpdate")) {
     return "Checking for updates.\n"
   }
   const pinnedHeader = Option.match(pinned, {
@@ -98,7 +98,7 @@ export const renderApplicationUpdate = (
     case "Ready": return `Magnitude ${state.transfer.version} is ready to install.\n${owner === "Headless"
       ? "`magnitude serve` installs it once it is idle."
       : owner === "None" ? "Install: magnitude update" : "Install and restart: magnitude update"}\n`
-    case "ImageAvailable": return `${containerUpdateNotice(state.transfer.version, state.transfer.image)}\n`
+    case "ExternalUpdate": return `${externalUpdateNotice(state.transfer.version, state.transfer)}\n`
     case "Cancelling": return "Cancelling the automatic update download.\nCheck progress: magnitude update status\n"
     case "Closed": return "Magnitude is quitting.\n"
     case "Idle": {
@@ -214,7 +214,7 @@ const runInstallAction = (
     const result = yield* runAction("install", Option.none())
     return { ...result, installed: result.owner === "Desktop" && result.state.transfer._tag === "Ready" }
   }
-  if (transfer._tag === "ImageAvailable" || transfer._tag === "Cancelling") {
+  if (transfer._tag === "ExternalUpdate" || transfer._tag === "Cancelling") {
     return { ...current, installed: false }
   }
   let active = current
@@ -223,7 +223,7 @@ const runInstallAction = (
     active = yield* awaitUpdateCheck(startedCheck, pollStatus, pollInterval)
     if (active.owner !== "Desktop") return { ...active, installed: false }
     if (active.state.check._tag === "Failed" && active.state.transfer._tag === "Idle") return { ...active, installed: false }
-    if (active.state.transfer._tag === "Idle" || active.state.transfer._tag === "ImageAvailable" || active.state.transfer._tag === "Unavailable") {
+    if (active.state.transfer._tag === "Idle" || active.state.transfer._tag === "ExternalUpdate" || active.state.transfer._tag === "Unavailable") {
       return { ...active, installed: false }
     }
   }
@@ -288,8 +288,8 @@ export const updateCommand = (
       if (state.transfer._tag === "Idle" && state.check._tag === "Succeeded") {
         return "Magnitude is up to date.\n"
       }
-      if (state.transfer._tag === "ImageAvailable") {
-        return `${containerUpdateNotice(state.transfer.version, state.transfer.image)}\n`
+      if (state.transfer._tag === "ExternalUpdate") {
+        return `${externalUpdateNotice(state.transfer.version, state.transfer)}\n`
       }
       if (owner === "None") {
         if (!installed) return renderApplicationUpdate(state, owner, standalone, runningVersion)

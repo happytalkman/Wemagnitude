@@ -47,8 +47,9 @@ describe("running headless update control", () => {
   it("explains how an installation that never installs in place is updated instead", async () => {
     const { calls, updates } = fixture()
     await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const control = yield* makeHeadlessUpdateControl(updates, Effect.void, { _tag: "Refuse", message: "Pull the new image." })
+      const control = yield* makeHeadlessUpdateControl(updates, Effect.void, { _tag: "Refuse", message: "Pull the new image.", versionMessage: version => `Pull ${version}.` })
       expect((yield* control("install").pipe(Effect.flip)).message).toBe("Pull the new image.")
+      expect((yield* control("install", Option.some("1.5.0")).pipe(Effect.flip)).message).toBe("Pull 1.5.0.")
       expect(calls).toEqual([])
     })).pipe(Effect.provide(TestContext.TestContext)))
   })

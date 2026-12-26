@@ -35,7 +35,7 @@ describe("sidebar update", () => {
 
   it("hides channel availability notices while pinned, while keeping active explicit transfers visible", () => {
     expect(sidebarUpdate({ _tag: "Available", version: "0.3.20", bytes: 100, failed: Option.none() }, true)).toEqual({ _tag: "None" })
-    expect(sidebarUpdate({ _tag: "ImageAvailable", version: "0.3.20", image: "magnitudedev/magnitude" }, true)).toEqual({ _tag: "None" })
+    expect(sidebarUpdate({ _tag: "ExternalUpdate", version: "0.3.20", updater: "docker", command: "docker pull magnitudedev/magnitude" }, true)).toEqual({ _tag: "None" })
     expect(sidebarUpdate({ _tag: "Downloading", version: "0.3.16", completed: 50, total: 100, explicit: true }, true)).toEqual({ _tag: "Downloading", version: "0.3.16", fraction: Option.some(0.5) })
     expect(sidebarUpdate({ _tag: "Ready", version: "0.3.16", explicit: true }, true)).toEqual({ _tag: "Ready", version: "0.3.16", retry: false })
   })
@@ -58,15 +58,15 @@ describe("sidebar update", () => {
   })
 
   it("points a container's new image to Settings", () => {
-    expect(sidebarUpdate({ _tag: "ImageAvailable", version: "0.2.0", image: "magnitude:0.2.0" })).toEqual({ _tag: "ImageAvailable", version: "0.2.0" })
-    expect(render({ _tag: "ImageAvailable", version: "0.2.0" })).toContain("Update available")
+    expect(sidebarUpdate({ _tag: "ExternalUpdate", version: "0.2.0", updater: "docker", command: "docker pull magnitudedev/magnitude" })).toEqual({ _tag: "ExternalUpdate", version: "0.2.0" })
+    expect(render({ _tag: "ExternalUpdate", version: "0.2.0" })).toContain("Update available")
   })
 
   it("hides loopback-only native update actions in remote browser sessions while keeping container image notices", () => {
     expect(sidebarUpdate({ _tag: "Available", version: "0.2.0", bytes: 100, failed: Option.none() }, false, true)).toEqual({ _tag: "None" })
     expect(sidebarUpdate({ _tag: "Ready", version: "0.2.0" }, false, true)).toEqual({ _tag: "None" })
     expect(sidebarUpdate({ _tag: "Downloading", version: "0.2.0", completed: 50, total: 100 }, false, true)).toEqual({ _tag: "None" })
-    expect(sidebarUpdate({ _tag: "ImageAvailable", version: "0.2.0", image: "magnitude:0.2.0" }, false, true)).toEqual({ _tag: "ImageAvailable", version: "0.2.0" })
+    expect(sidebarUpdate({ _tag: "ExternalUpdate", version: "0.2.0", updater: "docker", command: "docker pull magnitudedev/magnitude" }, false, true)).toEqual({ _tag: "ExternalUpdate", version: "0.2.0" })
   })
 
   it("disables its action while a request is pending", () => {

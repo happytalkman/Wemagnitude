@@ -8,10 +8,15 @@ import { makeUpdateSchedule } from "./update-schedule"
  * What an install request does while `magnitude serve` owns updates. A CLI-only installation installs
  * at the server's next idle point (`WhenIdle`); any other installation explains how it is updated.
  */
-export type HeadlessInstall = { readonly _tag: "WhenIdle" } | { readonly _tag: "Refuse"; readonly message: string }
+export type HeadlessInstall = { readonly _tag: "WhenIdle" } | {
+  readonly _tag: "Refuse"
+  readonly message: string
+  readonly versionMessage: (version: string) => string
+}
 
 export const packageInstallRefusal: HeadlessInstall = { _tag: "Refuse",
-  message: "To install the update now, stop `magnitude serve` and run `magnitude update install`." }
+  message: "To install the update now, stop `magnitude serve` and run `magnitude update install`.",
+  versionMessage: version => `To switch to Magnitude ${version}, stop \`magnitude serve\` and run \`magnitude update install ${version}\`.` }
 
 const preparing = (state: ApplicationUpdateState) =>
   state.transfer._tag === "Downloading" || state.transfer._tag === "Staging" || state.transfer._tag === "Ready"
@@ -51,13 +56,7 @@ export const makeHeadlessUpdateControl = (
     }
     if (action === "install") {
       if (Option.isSome(targetVersion)) {
-        if (install._tag === "Refuse") {
-          const isContainer = Option.contains((yield* updates.state).downgradeMode, "Docker")
-          const message = isContainer
-            ? `Magnitude in a container is updated by its image, not in place. Pull the image (docker pull magnitudedev/magnitude:${targetVersion.value}) and recreate the container.`
-            : `To switch to Magnitude ${targetVersion.value}, stop \`magnitude serve\` and run \`magnitude update install ${targetVersion.value}\`.`
-          return yield* new ApplicationUpdateControlFailed({ message })
-        }
+        if (install._tag === "Refuse") return yield* new ApplicationUpdateControlFailed({ message: install.versionMessage(targetVersion.value) })
         yield* updates.installVersion(targetVersion.value)
         return { state: yield* updates.state, afterReply: Effect.void }
       }

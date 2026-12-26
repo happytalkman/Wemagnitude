@@ -7,6 +7,7 @@ export {
   ApplicationUpdateAvailableVersions,
   ApplicationUpdateDowngradeMode,
   ApplicationUpdateUnavailableKind,
+  ExternalUpdater,
   LoginStartupState,
   HuggingFaceArtifactSelectorSchema,
   HuggingFaceRepositoryIdSchema,

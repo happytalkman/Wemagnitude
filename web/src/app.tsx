@@ -502,7 +502,8 @@ function AboutRow() {
     : current._tag === "Cancelling" ? "Stopping automatic download…"
     : current._tag === "Staging" ? `Preparing version ${current.version}…`
     : current._tag === "Ready" ? `Version ${current.version} is ready. Restarting stops the running model and service.`
-    : current._tag === "ImageAvailable" ? `Version ${current.version} is available. Pull the new image and recreate the container.`
+    : current._tag === "ExternalUpdate" ? `Version ${current.version} is available. ${current.updater === "docker"
+      ? "Pull the new image and recreate the container." : "Quit Magnitude, then update it with this command."}`
     : current._tag === "Closed" ? "Magnitude is quitting…" : current._tag === "Unavailable" ? "Updates aren’t available right now." : undefined
   const actionFailure = firstFailure([checking, downloading, restarting, discarding])
   const checkFailed = snapshot?.check._tag === "Failed"
@@ -516,7 +517,7 @@ function AboutRow() {
   </>
   const restartLabel = installable && current.explicit ? `Restart to install ${current.version}` : "Restart to update"
   return <>{dialog}<SettingsRow label={version} hint={Result.isInitial(observation) ? <SkeletonLine className="h-4 text-xs" width="160px" /> : message}
-    children={current?._tag === "ImageAvailable" && <div className="mt-2"><CopyCommand command={`docker pull ${current.image}`} label="Copy pull command" /></div>}
+    children={current?._tag === "ExternalUpdate" && <div className="mt-2"><CopyCommand command={current.command} label={current.updater === "docker" ? "Copy pull command" : "Copy update command"} /></div>}
     alert={hasFailure && !busy ? <ErrorNotice
       title={Result.isFailure(discarding) && !discarding.waiting ? "Couldn’t discard the update" : current?._tag === "InstallationFailed" ? "The update wasn’t completed" : checkFailed ? "Couldn’t check for updates" : "The update couldn’t finish"}
       description={installable ? "The prepared update is still available. Retry it, or discard its download."
@@ -542,6 +543,8 @@ function VersionRow() {
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null)
   useEffect(() => { if (!remote) refresh() }, [client, remote])
   if (!snapshot) return null
+  // A package manager chooses the version it installs, so there is none to choose here.
+  if (Option.contains(snapshot.downgradeMode ?? Option.none(), "PackageManager")) return null
   const isDocker = Option.contains(snapshot.downgradeMode ?? Option.none(), "Docker")
   if (remote && !isDocker) return null
   if (!supports("Updates") && !isDocker) return null

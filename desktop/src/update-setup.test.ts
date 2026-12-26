@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest"
+import { InstallationOwnerUnknown } from "@magnitudedev/daemon-management/application-update"
 import { UPDATE_SETUP_FAILED, UpdateSetupRefused, updateSetupReason } from "./update-setup"
 
 describe("why updates are unavailable after setup failed", () => {
   it("keeps the reason a refusal wrote, such as a Windows build with no publisher", () => {
     expect(updateSetupReason(new UpdateSetupRefused({ reason: "The Windows update publisher is missing." }))).toBe("The Windows update publisher is missing.")
+  })
+
+  it("says that updates are off when the installation's owner could not be read, without the raw cause", () => {
+    const reason = updateSetupReason(new InstallationOwnerUnknown({ cause: "spawn reg.exe ETIMEDOUT" }))
+    expect(reason).toContain("Updates are off")
+    expect(reason).not.toContain("ETIMEDOUT")
   })
 
   it("says only the general reason for an unexpected error, never its raw message", () => {

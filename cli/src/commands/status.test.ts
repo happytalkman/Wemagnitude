@@ -1,4 +1,4 @@
-import { containerUpdateNotice } from "@magnitudedev/daemon-management/application-update"
+import { containerInstallation, externalUpdateNotice } from "@magnitudedev/daemon-management/application-update"
 import { describe, expect, it } from "vitest"
 import { Command } from "@commander-js/extra-typings"
 import { Option } from "effect"
@@ -18,7 +18,7 @@ describe("Magnitude service definitions", () => {
       version: Option.some("0.0.2"),
       startsAutomaticallyOnLogin: Option.some(true),
       activeModel: { _tag: "Observed", model: Option.none() },
-      owner: Option.some({ _tag: "Desktop", tray: { _tag: "Registered" } }), reach: Option.none(), retrying: Option.none(), imageNotice: Option.none(), elsewhere: Option.none(),
+      owner: Option.some({ _tag: "Desktop", tray: { _tag: "Registered" } }), reach: Option.none(), retrying: Option.none(), externalUpdate: Option.none(), elsewhere: Option.none(),
     })).toBe([
       "Magnitude service",
       "  Runtime         Ready",
@@ -35,7 +35,7 @@ describe("Magnitude service definitions", () => {
     const output = renderStatus({
       status: "Ready", address: "127.0.0.1:11101", version: Option.none(),
       startsAutomaticallyOnLogin: Option.none(), activeModel: { _tag: "Unavailable" },
-      owner: Option.some({ _tag: "Desktop", tray: { _tag: "Unavailable", message: "Desktop panel is unavailable" } }), reach: Option.none(), retrying: Option.none(), imageNotice: Option.none(), elsewhere: Option.none(),
+      owner: Option.some({ _tag: "Desktop", tray: { _tag: "Unavailable", message: "Desktop panel is unavailable" } }), reach: Option.none(), retrying: Option.none(), externalUpdate: Option.none(), elsewhere: Option.none(),
     })
     expect(output).toContain("Active model    Unavailable")
     expect(output).not.toContain("Active model    None")
@@ -46,7 +46,7 @@ describe("Magnitude service definitions", () => {
     const output = renderStatus({
       status, address: "127.0.0.1:11101", version: Option.none(),
       startsAutomaticallyOnLogin: Option.none(), activeModel: { _tag: "Unavailable" },
-      owner: Option.some({ _tag: "Headless", service: false }), reach: Option.none(), retrying: Option.none(), imageNotice: Option.none(), elsewhere: Option.none(),
+      owner: Option.some({ _tag: "Headless", service: false }), reach: Option.none(), retrying: Option.none(), externalUpdate: Option.none(), elsewhere: Option.none(),
     })
     expect(output).toContain(`Runtime         ${status}`)
     expect(output).toContain("Owner           Headless")
@@ -58,7 +58,7 @@ describe("Magnitude service definitions", () => {
     const output = renderStatus({
       status: "Ready", address: "127.0.0.1:10100", version: Option.some("1.0.0"),
       startsAutomaticallyOnLogin: Option.none(), activeModel: { _tag: "Unavailable" },
-      owner: Option.some({ _tag: "Headless", service: false }), reach: Option.none(), retrying: Option.none(), imageNotice: Option.some(containerUpdateNotice("1.1.0", "magnitudedev/magnitude")), elsewhere: Option.none(),
+      owner: Option.some({ _tag: "Headless", service: false }), reach: Option.none(), retrying: Option.none(), externalUpdate: Option.some(externalUpdateNotice("1.1.0", containerInstallation("1.0.0"))), elsewhere: Option.none(),
     })
     expect(output).toContain("Magnitude 1.1.0 is available. Pull the new image (docker pull magnitudedev/magnitude) and recreate the container.")
   })
@@ -67,13 +67,13 @@ describe("Magnitude service definitions", () => {
     const output = renderStatus({ status: "Starting", address: "127.0.0.1:10100", version: Option.none(),
       startsAutomaticallyOnLogin: Option.none(), activeModel: { _tag: "Unavailable" }, owner: Option.some({ _tag: "Headless", service: true }), reach: Option.none(),
       retrying: Option.some({ message: "Magnitude couldn't download its inference engine (range 3 returned HTTP 503, expected 206 from github.com). Check your internet connection.", inSeconds: 40 }),
-      imageNotice: Option.none(), elsewhere: Option.none() })
+      externalUpdate: Option.none(), elsewhere: Option.none() })
     expect(output).toContain("  Runtime         Starting\n  Retrying        Magnitude couldn't download its inference engine (range 3 returned HTTP 503, expected 206 from github.com). Check your internet connection. Trying again in 40 s.\n")
   })
 
   it("reports absence with actionable startup guidance and no desktop fields", () => {
     const output = renderStatus({ status: "Stopped", address: "127.0.0.1:10100", version: Option.none(),
-      startsAutomaticallyOnLogin: Option.none(), activeModel: { _tag: "Unavailable" }, owner: Option.none(), reach: Option.none(), retrying: Option.none(), imageNotice: Option.none(), elsewhere: Option.none() })
+      startsAutomaticallyOnLogin: Option.none(), activeModel: { _tag: "Unavailable" }, owner: Option.none(), reach: Option.none(), retrying: Option.none(), externalUpdate: Option.none(), elsewhere: Option.none() })
     expect(output).toContain("Not running\nRun `magnitude serve`, or open the Magnitude desktop app if it's installed.\n")
     expect(output).not.toMatch(/Tray|Starts at login|Active model/)
   })
@@ -81,7 +81,7 @@ describe("Magnitude service definitions", () => {
   it("reports a server another account runs as running, not stopped", () => {
     const output = renderStatus({ status: "Ready", address: "127.0.0.1:10100", version: Option.some("50.8.7"), startsAutomaticallyOnLogin: Option.none(),
       activeModel: { _tag: "Unavailable" }, owner: Option.none(), reach: Option.none(), retrying: Option.none(),
-      imageNotice: Option.none(), elsewhere: Option.some({ _tag: "OtherAccount", account: "ec2-user" }) })
+      externalUpdate: Option.none(), elsewhere: Option.some({ _tag: "OtherAccount", account: "ec2-user" }) })
     expect(output).toContain("Runtime         Ready\n  Owner           Another account (ec2-user)\n  Version         50.8.7")
     expect(output).toContain("Magnitude is running on this computer for another account (ec2-user).")
     expect(output).not.toMatch(/Not running|kickstart|bootstrap/)
@@ -90,7 +90,7 @@ describe("Magnitude service definitions", () => {
   it("never claims another account when it can't tell whose service answers", () => {
     const output = renderStatus({ status: "Ready", address: "127.0.0.1:10100", version: Option.some("50.8.7"), startsAutomaticallyOnLogin: Option.none(),
       activeModel: { _tag: "Unavailable" }, owner: Option.none(), reach: Option.none(), retrying: Option.none(),
-      imageNotice: Option.none(), elsewhere: Option.some({ _tag: "Unknown" }) })
+      externalUpdate: Option.none(), elsewhere: Option.some({ _tag: "Unknown" }) })
     expect(output).toContain("Owner           Not this profile")
     expect(output).toContain("Another Magnitude is answering on this computer's port, outside this profile.")
     expect(output).not.toContain("another account")
@@ -113,7 +113,7 @@ describe("Magnitude service definitions", () => {
       owner: Option.some({ _tag: "Headless", service: false }),
       reach: Option.some({ endpoint: "http://127.0.0.1:10100", configPath: "/var/lib/magnitude/config.json", service: true, kubernetes: false,
         network: Option.some({ enabled: true, bind: Option.none(), port: 10100, pending: false, container: false, remoteApp: false, interfaces: [{ name: "eth0", address: "10.0.0.4", kind: "lan" }] }) }),
-      retrying: Option.none(), imageNotice: Option.none(), elsewhere: Option.none(),
+      retrying: Option.none(), externalUpdate: Option.none(), elsewhere: Option.none(),
     })
     expect(output).toContain("Address         *:10100 (all interfaces)")
     expect(output).toContain("Owner           Headless")
@@ -127,7 +127,7 @@ describe("Magnitude service definitions", () => {
       status: "Ready" as const, address: "127.0.0.1:10100",
       startsAutomaticallyOnLogin: Option.none(), activeModel: { _tag: "Unavailable" as const },
       owner: Option.some({ _tag: "Headless" as const, service: false }), reach: Option.none(),
-      retrying: Option.none(), imageNotice: Option.none(), elsewhere: Option.none(),
+      retrying: Option.none(), externalUpdate: Option.none(), elsewhere: Option.none(),
     }
     expect(renderStatus({ ...base, version: Option.some("0.3.16"), pinnedVersion: Option.some("0.3.16") }))
       .toContain("  Version         0.3.16 (pinned)\n")

@@ -5,7 +5,7 @@ import type { OwnerCapability } from "@magnitudedev/acn-protocol"
 import type { UpdateCheckReason } from "@magnitudedev/release/hosted-update"
 import { unavailableApplicationUpdate, type ApplicationUpdate } from "../application-update/application-update"
 import { makeHeadlessUpdateControl, packageInstallRefusal, reportUpdateOutcome, type HeadlessInstall } from "../application-update/headless-update"
-import { containerUpdateRefusal } from "../application-update/container-update"
+import { externalUpdateRefusal, externalVersionRefusal, type ExternalInstallation } from "../application-update/external-installation"
 import { UpdateHardwareSource, updateHardwareFromService } from "../application-update/update-hardware"
 import { WindowsPipeName, nativeWindowsPrivatePipesLayer } from "@magnitudedev/utils/windows-native"
 import { NativeHost } from "./index"
@@ -72,7 +72,8 @@ export const runHeadlessApplication = (options: {
    * Answering true stops with `InstallUpdate` instead of failing, to install a download that replaces it.
    */
   readonly startupFailed?: (report: Effect.Effect<void>, updates: ApplicationUpdate) => Effect.Effect<boolean>
-  readonly container?: { readonly image: string }
+  /** What updates this installation instead of the app. */
+  readonly external?: ExternalInstallation
   readonly currentVersion?: string
 }) => Effect.scoped(Effect.gen(function* () {
   const stop = yield* Deferred.make<HeadlessStop>()
@@ -117,7 +118,9 @@ export const runHeadlessApplication = (options: {
   // Update checks start once the service is ready, so a new version reports `applied` only after it starts.
   const firstReady = yield* Deferred.make<void>()
   const report = (reason: UpdateCheckReason) => reportUpdateOutcome(updates, reason)
-  const install: HeadlessInstall = options.container ? { _tag: "Refuse", message: containerUpdateRefusal(options.container.image) }
+  const { external } = options
+  const container = external?.updater === "docker"
+  const install: HeadlessInstall = external ? { _tag: "Refuse", message: externalUpdateRefusal(external), versionMessage: version => externalVersionRefusal(version, external) }
     : options.runtime._tag === "Installed" && options.runtime.layout === "Standalone" && options.installWhenIdle ? { _tag: "WhenIdle" } : packageInstallRefusal
   const update = yield* makeHeadlessUpdateControl(updates, Deferred.await(firstReady), install, options.currentVersion)
   if (options.updateReady) {
@@ -127,7 +130,7 @@ export const runHeadlessApplication = (options: {
       Stream.runForEach(state => state._tag === "Ready" ? notify(state.version) : Effect.void), Effect.forkScoped)
   }
   const ownerAgent: OwnerAgent = {
-    state: updates.changes.pipe(Stream.map(state => ({ owner: "Headless" as const, capabilities: headlessCapabilities(options.container !== undefined), updates: Option.some(state), loginStartup: Option.none() }))),
+    state: updates.changes.pipe(Stream.map(state => ({ owner: "Headless" as const, capabilities: headlessCapabilities(container), updates: Option.some(state), loginStartup: Option.none() }))),
     handle: request => {
       switch (request._tag) {
         case "CheckUpdate": return ownerResult(update("check"))
@@ -140,7 +143,7 @@ export const runHeadlessApplication = (options: {
         case "RefreshUpdateState": return ownerResult(updates.refresh)
         // The desktop in another account sends Quit to take the port (`takeOverServicePort`). The server waits as it does
         // for a Yield, instead of exiting into a service manager's restart that would take the port back before the desktop binds it.
-        case "Quit": return options.container ? ownerUnsupported : Effect.succeed(ownerDone(Deferred.succeed(stop, "DesktopTakeover").pipe(Effect.asVoid)))
+        case "Quit": return container ? ownerUnsupported : Effect.succeed(ownerDone(Deferred.succeed(stop, "DesktopTakeover").pipe(Effect.asVoid)))
         // Restarting re-admits the owner, so settings that apply at service start take effect.
         case "RestartService": return Effect.succeed(ownerDone(Deferred.succeed(stop, "Restart").pipe(Effect.asVoid)))
         case "SetLoginStartup": return ownerUnsupported

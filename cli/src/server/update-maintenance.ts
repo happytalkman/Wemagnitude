@@ -8,9 +8,8 @@ import { bundledWindowsNative } from "@magnitudedev/daemon-management/bun"
 import { acquireApplicationMaintenance, acquireUpdateInstallationLease, isUpdateInstallationActive, applicationNativeHostPath, nativeHostLayer, resolveInstalledApplicationRuntime,
   PreparedUpdateStore, UpdatePreferences, standaloneInstallationRoot, unixPrivateFilePermissions, windowsPrivateFilePermissions, recoverWindowsUpdateDirectory, nodeTerminalCommand } from "@magnitudedev/daemon-management/desktop-native"
 import { ApplicationUpdateSource, makeInstalledUpdatePreparation, readPreparedUpdateState, discardPreparedUpdate, runFiniteUpdatePreparation, runFiniteVersionPreparation, setFiniteUpdatePin, completeLinuxForegroundUpdate, startMacForegroundInstallation, runMacLaunchServicesUpdateHandoff, reconcileMacHandoffOutcome, UpdateHardwareSource, unavailableUpdateHardware,
-  completeStandaloneUpdate, nativeStandaloneCodeVerifier, pinnedUpdateRefusal, containerUpdateRefusal, containerImage } from "@magnitudedev/daemon-management/application-update"
+  completeStandaloneUpdate, nativeStandaloneCodeVerifier, pinnedUpdateRefusal, externalUpdateRefusal, externalVersionRefusal, presentExternalUpdate, readExternalInstallation } from "@magnitudedev/daemon-management/application-update"
 import { runWindowsInstalledUpdate } from "./windows-startup-update"
-import { isContainer } from "./container"
 import { CLI_VERSION } from "../version"
 import { isDevelopmentBuild } from "../runtime/environment"
 
@@ -26,13 +25,12 @@ export const runLocalUpdateMaintenance = (options: {
   const platform = yield* Schema.decodeUnknown(Schema.Literal("darwin", "linux", "win32"))(process.platform)
   const architecture = yield* Schema.decodeUnknown(Schema.Literal("arm64", "x64"))(process.arch)
   const runtime = yield* resolveInstalledApplicationRuntime(process.execPath, platform)
-  const container = yield* isContainer(runtime)
+  const external = yield* readExternalInstallation({ platform, layout: runtime.layout, resources: runtime.resourcesDirectory, version: CLI_VERSION }).pipe(
+    Effect.mapError(error => new ApplicationUpdateControlFailed({ message: error.message })))
   const targetVersion = options.targetVersion ?? Option.none<string>()
-  if (container && (options.action === "install" || options.action === "download" || options.action === "discard" || options.action === "pin" || options.action === "unpin")) {
-    const message = options.action === "install" && Option.isSome(targetVersion)
-      ? `Magnitude in a container is updated by its image, not in place. Pull the image (docker pull magnitudedev/magnitude:${targetVersion.value}) and recreate the container.`
-      : containerUpdateRefusal(containerImage(CLI_VERSION))
-    return yield* new ApplicationUpdateControlFailed({ message })
+  if (Option.isSome(external) && options.action !== "check" && options.action !== "status") {
+    return yield* new ApplicationUpdateControlFailed({ message: options.action === "install" && Option.isSome(targetVersion)
+      ? externalVersionRefusal(targetVersion.value, external.value) : externalUpdateRefusal(external.value) })
   }
   const addon = applicationNativeHostPath(runtime, platform, architecture)
   const privateFiles = (platform === "win32" ? windowsPrivateFilePermissions(addon) : unixPrivateFilePermissions).pipe(Layer.provideMerge(BunContext.layer))
@@ -228,7 +226,8 @@ export const runLocalUpdateMaintenance = (options: {
       if (options.action === "discard") return yield* discardPreparedUpdate
       return yield* prepare(options.action === "check" ? "check" : "download")
     })
-    return yield* execute.pipe(Effect.provideService(PreparedUpdateStore, preparation.store),
+    const state = yield* execute.pipe(Effect.provideService(PreparedUpdateStore, preparation.store),
       Effect.provideService(UpdatePreferences, preparation.preferences))
+    return Option.match(external, { onNone: () => state, onSome: installation => presentExternalUpdate(installation, state) })
   }).pipe(Effect.provide([privateFiles, platform === "win32" ? bundledWindowsNative.host : nativeHostLayer(addon)]))
 })).pipe(Effect.provide(BunContext.layer), Effect.mapError(error => new ApplicationUpdateControlFailed({ message: error.message })))

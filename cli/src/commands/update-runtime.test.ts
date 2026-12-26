@@ -100,9 +100,14 @@ describe("headless application update output", () => {
   })
 
   it("tells a container to pull the newer image instead of downloading", () => {
-    expect(renderApplicationUpdate(state({ _tag: "ImageAvailable", version: "2.0.0", image: "magnitudedev/magnitude" }), "Headless"))
+    expect(renderApplicationUpdate(state({ _tag: "ExternalUpdate", version: "2.0.0", updater: "docker", command: "docker pull magnitudedev/magnitude" }), "Headless"))
       .toBe("Magnitude 2.0.0 is available. Pull the new image (docker pull magnitudedev/magnitude) and recreate the container.\n")
-    expect(renderApplicationUpdate(state({ _tag: "ImageAvailable", version: "2.0.0", image: "magnitudedev/magnitude" }, { _tag: "Checking" }))).toBe("Checking for updates.\n")
+    expect(renderApplicationUpdate(state({ _tag: "ExternalUpdate", version: "2.0.0", updater: "docker", command: "docker pull magnitudedev/magnitude" }, { _tag: "Checking" }))).toBe("Checking for updates.\n")
+  })
+
+  it("sends a package manager's installation to its upgrade command", () => {
+    expect(renderApplicationUpdate(state({ _tag: "ExternalUpdate", version: "2.0.0", updater: "homebrew", command: "brew upgrade --cask magnitude" })))
+      .toBe("Magnitude 2.0.0 is available. Quit Magnitude, then run `brew upgrade --cask magnitude`.\n")
   })
 
   it("never calls an unchecked or failed observation up to date", () => {

@@ -1,0 +1,75 @@
+# Distribution plan
+
+Distribution must not fork the release. Every channel installs the same signed release
+artifacts and reports the same version, architecture, and update policy.
+
+## Release source of truth
+
+A release publishes one set of artifacts for each host. Installers, containers, Homebrew,
+winget, and Scoop consume those artifacts and publish checksums from the release metadata.
+
+No channel builds its own binary.
+
+## Channels
+
+| Channel | Status | Policy |
+| --- | --- | --- |
+| Desktop installers | Implemented | Primary signed artifacts |
+| CLI install scripts | Implemented | Rendered from the released commit |
+| Linux deb/rpm/pacman | Implemented | Native packages |
+| Docker | Implemented | Candidate image smoke-tested before tagging |
+| winget | Implemented generator | Rendered from release artifacts |
+| Homebrew | Implemented generator | Cask rendered from release artifacts; not yet published to a tap |
+| Scoop | Implemented generator | Manifest rendered from release artifacts; not yet published to a bucket |
+| Offline bundle | Planned | Model-free installer plus optional model bundle |
+
+## Package-manager safety
+
+A package-manager installation must be able to disable the built-in updater. The built-in
+updater must not replace files a package manager owns. This is a distribution invariant, not a
+per-channel preference.
+
+The release artifacts are the same signed files in every channel, so ownership comes from the record
+the installing side keeps, never from the bundle:
+
+| Installed with | Record the app reads |
+| --- | --- |
+| Homebrew | The cask's Caskroom entry, which links to the installed app |
+| winget, Scoop | The `PackageManager` registry value setup writes when it is passed `/PACKAGEMANAGER=<name>` |
+
+When a record exists, the app still checks for releases, but it only announces them with the package
+manager's upgrade command. It does not download, install, pin or choose versions, and it discards an
+update prepared before the package manager took over. If the record cannot be read, or names
+an unknown package manager, the app leaves updates off and says so. Running setup without the argument, or
+removing the cask, returns updates to the app. The Homebrew cask therefore does not declare
+`auto_updates`, so `brew upgrade` includes it. Linux packages keep the built-in updater, which
+already installs through the system package manager.
+
+The behaviour is covered by unit tests. Installing and upgrading through each published channel has
+not been tested yet.
+
+## Offline installation
+
+The model-free installer is the first offline target: install, verify, start, and diagnose a
+service without network access. A model bundle is a second layer and must preserve checksums and
+catalog identity. Offline installs must not fall back to silent network access.
+
+## Update and rollback
+
+- Staged updates replace only after verification.
+- Previous versions remain recoverable until the new installation is committed.
+- Failed updates return to the previous installation.
+- A package manager owns updates when the user installed through it.
+- Update logs identify the source, version, checksum, and failure point.
+
+## Channel acceptance
+
+Before publishing, each channel must:
+
+1. resolve the exact release version and commit;
+2. verify the artifact checksum and signature;
+3. install into a clean fixture;
+4. start the correct architecture and backend payload;
+5. survive a forced update failure without losing the previous installation;
+6. report its update ownership correctly;
+7. uninstall without deleting user models or settings.

@@ -168,17 +168,17 @@ export type SidebarUpdate =
   | { readonly _tag: "Downloading"; readonly version: string; readonly fraction: Option.Option<number> }
   | { readonly _tag: "Preparing"; readonly version: string }
   | { readonly _tag: "Ready"; readonly version: string; readonly retry: boolean }
-  | { readonly _tag: "ImageAvailable"; readonly version: string }
+  | { readonly _tag: "ExternalUpdate"; readonly version: string }
 
 export const sidebarUpdate = (transfer: UpdateTransfer | undefined, pinned = false, remote = false): SidebarUpdate => {
-  if (remote && transfer?._tag !== "ImageAvailable") return { _tag: "None" }
+  if (remote && transfer?._tag !== "ExternalUpdate") return { _tag: "None" }
   switch (transfer?._tag) {
     case "Available": return pinned ? { _tag: "None" } : { _tag: "Available", version: transfer.version, previouslyFailed: Option.isSome(transfer.failed) }
     case "Downloading": return { _tag: "Downloading", version: transfer.version, fraction: transfer.total > 0 ? Option.some(Math.min(1, transfer.completed / transfer.total)) : Option.none() }
     case "Staging": return { _tag: "Preparing", version: transfer.version }
     case "Ready": return { _tag: "Ready", version: transfer.version, retry: false }
     case "InstallationFailed": return { _tag: "Ready", version: transfer.version, retry: true }
-    case "ImageAvailable": return pinned ? { _tag: "None" } : { _tag: "ImageAvailable", version: transfer.version }
+    case "ExternalUpdate": return pinned ? { _tag: "None" } : { _tag: "ExternalUpdate", version: transfer.version }
     default: return { _tag: "None" }
   }
 }
@@ -234,7 +234,7 @@ export function UpdatePill({ update, busy, onDownload, onRestart, onOpenSettings
       <ArrowCircleUpIcon weight="fill" aria-hidden="true" className={iconClass} />
       <PillText title="Update available" detail={update.previouslyFailed ? `${update.version} · See Settings` : `Click to download ${update.version}`} attention={update.previouslyFailed} />
     </button>
-    case "ImageAvailable": return <button type="button" data-update-pill="ImageAvailable" className={pillAction} title={`Version ${update.version} is available as a new image`} onClick={onOpenSettings}>
+    case "ExternalUpdate": return <button type="button" data-update-pill="ExternalUpdate" className={pillAction} title={`Version ${update.version} is available`} onClick={onOpenSettings}>
       <ArrowCircleUpIcon weight="fill" aria-hidden="true" className={iconClass} />
       <PillText title="Update available" detail={`${update.version} · See Settings`} />
     </button>

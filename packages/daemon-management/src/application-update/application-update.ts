@@ -103,9 +103,11 @@ const presentPreference = (result: UpdatePreference): ApplicationUpdateState["pr
   pinnedVersion: result.pinnedVersion,
 })
 
+type InstalledDowngradeMode = Exclude<ApplicationUpdateDowngradeMode, "Docker" | "PackageManager">
 export interface ApplicationUpdateOptions {
   readonly currentVersion?: string
-  readonly downgradeMode?: ApplicationUpdateDowngradeMode
+  /** An installation something else updates has its own service, `makeExternalApplicationUpdate`. */
+  readonly downgradeMode?: InstalledDowngradeMode
 }
 
 /** Checks and transfers have independent admission; workers belong to the application owner. */
@@ -125,7 +127,7 @@ export const makeApplicationUpdate = (
     Effect.map(Option.filter(version => version !== options.currentVersion)),
     Effect.orElseSucceed(() => Option.none<string>()),
   )
-  const downgradeMode: ApplicationUpdateDowngradeMode = options.downgradeMode ?? "InPlace"
+  const downgradeMode: InstalledDowngradeMode = options.downgradeMode ?? "InPlace"
   const owner = yield* Scope.fork(yield* Scope.Scope, ExecutionStrategy.sequential)
   const state = yield* SubscriptionRef.make<State>({
     preference,
@@ -207,7 +209,6 @@ export const makeApplicationUpdate = (
   const canAutoReconcilePinned = (current: State): Option.Option<string> => {
     const pinned = pinnedVersionOf(current)
     if (Option.isNone(pinned) || options.currentVersion === undefined || pinned.value === options.currentVersion) return Option.none()
-    if (downgradeMode === "Docker") return Option.none()
     if (downgradeMode === "LinuxTerminal" && !isNewerVersion(pinned.value, options.currentVersion)) return Option.none()
     if (!source.resolveVersion || !source.downloadOffer) return Option.none()
     const t = current.transfer
@@ -313,11 +314,6 @@ export const makeApplicationUpdate = (
     if (options.currentVersion === version) {
       yield* setPinnedVersion(Option.some(version))
       return
-    }
-    if (downgradeMode === "Docker") {
-      return yield* new ApplicationUpdateFailed({
-        message: `Magnitude in a container is updated by its image, not in place. Pull the image (docker pull magnitudedev/magnitude:${version}) and recreate the container.`,
-      })
     }
     if (downgradeMode === "LinuxTerminal" && options.currentVersion !== undefined && !isNewerVersion(version, options.currentVersion)) {
       return yield* new ApplicationUpdateFailed({ message: linuxDesktopDowngradeRefusal(version) })

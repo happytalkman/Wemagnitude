@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { renderWingetManifests, WINGET_PACKAGE_ID } from "./winget-manifest"
+import { WINGET_PACKAGE_ID } from "../../src/package-manager"
+import { renderWingetManifests } from "./winget-manifest"
 
 describe("WinGet manifest generation", () => {
   const sha = "b9dcf29ccb5f79eb22e7b19d697db4775ce079011055fbe223b40be1cf22d73f"
@@ -21,9 +22,10 @@ describe("WinGet manifest generation", () => {
     expect(installer).toContain("InstallerType: nullsoft")
     expect(installer).toContain("Scope: user")
     expect(installer).toContain("Silent: /S")
+    expect(installer).toContain("Custom: /PACKAGEMANAGER=winget")
     expect(installer).toContain(`InstallerSha256: ${sha.toUpperCase()}`)
     expect(installer).toContain(
-      "InstallerUrl: https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.19/magnitude-desktop-windows-x64-0.3.19.exe",
+      "InstallerUrl: https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev/cli%400.3.19/magnitude-desktop-windows-x64-0.3.19.exe",
     )
     expect(installer).toContain("Publisher: Magnitude AI Inc.")
     expect(installer).toContain("ProductCode: MagnitudeDesktop")
@@ -45,7 +47,7 @@ describe("WinGet manifest generation", () => {
     expect(installer).toContain("- Architecture: x64")
     expect(installer).toContain("- Architecture: arm64")
     expect(installer).toContain(
-      "InstallerUrl: https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev%2Fcli%400.3.19/magnitude-desktop-windows-arm64-0.3.19.exe",
+      "InstallerUrl: https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev/cli%400.3.19/magnitude-desktop-windows-arm64-0.3.19.exe",
     )
     expect(installer).toContain(`InstallerSha256: ${arm64Sha.toUpperCase()}`)
   })

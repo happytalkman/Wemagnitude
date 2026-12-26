@@ -8,6 +8,7 @@ InstallDir "$LOCALAPPDATA\Programs\Magnitude"
 SetCompressor zlib
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 Var Stage
 Var PreviousVersion
 !define MUI_ICON "Magnitude.ico"
@@ -231,6 +232,21 @@ stageFailed:
   SetErrorLevel 1
   Abort "Setup could not complete. Installation files were retained for recovery. Close applications using them and run setup again."
 installed:
+  ; The package manager that ran this setup owns updates. Setup run any other way returns them to the app.
+  ClearErrors
+  ${GetParameters} $8
+  ${GetOptions} $8 "/PACKAGEMANAGER=" $9
+  ${If} ${Errors}
+    DeleteRegValue HKCU "${REGKEY}" "PackageManager"
+  ${Else}
+    ClearErrors
+    WriteRegStr HKCU "${REGKEY}" "PackageManager" "$9"
+    ${If} ${Errors}
+      SetErrorLevel 1
+      Abort "Magnitude is installed, but its package manager could not be recorded. Run setup again."
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
   ; Earlier versions registered magnitude:// links; remove that registration while it still names this installation.
   ReadRegStr $9 HKCU "${PROTOCOLKEY}\shell\open\command" ""
   ${If} $9 == '"$INSTDIR\Magnitude.exe" "%1"'

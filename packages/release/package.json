@@ -9,6 +9,7 @@
     "./targets": "./src/targets.ts",
     "./contracts": "./src/contracts.ts",
     "./executables": "./src/executables.ts",
+    "./package-manager": "./src/package-manager.ts",
     "./linux-package": "./src/linux-package.ts",
     "./acquisition": "./src/acquisition.ts",
     "./trust": "./src/trust.ts",

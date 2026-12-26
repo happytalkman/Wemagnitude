@@ -1,10 +1,15 @@
 import { Schema } from "effect"
 
+/** What updates an installation the application does not update itself. */
+export const ExternalUpdater = Schema.Literal("docker", "homebrew", "winget", "scoop")
+export type ExternalUpdater = typeof ExternalUpdater.Type
+
 /**
  * Application updates belong to the owning application, independently of ACN readiness. An offer
  * whose version already failed here (to verify, install, be authorized or start) carries why; it is
- * held back from unattended download until a person downloads it explicitly. A container never
- * installs updates; a newer release becomes `ImageAvailable`, which a newer image provides.
+ * held back from unattended download until a person downloads it explicitly. An installation that a
+ * container image or package manager updates never installs one itself; a newer release becomes
+ * `ExternalUpdate`, with the command that gets it.
  */
 /**
  * Why application updates are unavailable: this build doesn't update itself (a development or isolated build), an
@@ -42,7 +47,7 @@ const Transfer = Schema.Union(
   }),
   Schema.TaggedStruct("Failed", { message: Schema.String }),
   Schema.TaggedStruct("Unavailable", { kind: ApplicationUpdateUnavailableKind, message: Schema.String }),
-  Schema.TaggedStruct("ImageAvailable", { version: Schema.String, image: Schema.String }),
+  Schema.TaggedStruct("ExternalUpdate", { version: Schema.String, updater: ExternalUpdater, command: Schema.String }),
   Schema.TaggedStruct("Closed", {}),
 )
 export const ApplicationUpdateAvailableVersions = Schema.Union(
@@ -52,7 +57,7 @@ export const ApplicationUpdateAvailableVersions = Schema.Union(
   Schema.TaggedStruct("Failed", { message: Schema.String }),
 )
 export type ApplicationUpdateAvailableVersions = typeof ApplicationUpdateAvailableVersions.Type
-export const ApplicationUpdateDowngradeMode = Schema.Literal("InPlace", "LinuxTerminal", "Docker")
+export const ApplicationUpdateDowngradeMode = Schema.Literal("InPlace", "LinuxTerminal", "Docker", "PackageManager")
 export type ApplicationUpdateDowngradeMode = typeof ApplicationUpdateDowngradeMode.Type
 export const ApplicationUpdateState = Schema.Struct({
   transfer: Transfer,

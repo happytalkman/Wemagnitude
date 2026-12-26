@@ -11,7 +11,7 @@ import { buildApplicationMenu } from "./application-menu"
 import { buildTrayMenu, MODEL_STATUS_ITEM } from "./tray-menu"
 import { loadTrayStatusRow } from "./tray-status"
 import { initializeLoginStartup, makeLoginStartup, WINDOWS_APPLICATION_ID } from "./login-startup"
-import { ApplicationUpdateFailed, ApplicationUpdateSource, makeApplicationUpdate, unavailableApplicationUpdate, readLinuxUpdateMetadata, makeUpdateIdentity, makeUpdateSchedule, makeLinuxUpdateSource, makeWindowsUpdateSource, hostedUpdateSource, startMacForegroundInstallation, macStartupUpdateOperation, MAC_INSTALL_PREPARED_UPDATE_ARG } from "@magnitudedev/daemon-management/application-update"
+import { ApplicationUpdateFailed, ApplicationUpdateSource, initializeExternalApplicationUpdate, makeApplicationUpdate, readExternalInstallation, unavailableApplicationUpdate, readLinuxUpdateMetadata, makeUpdateIdentity, makeUpdateSchedule, makeLinuxUpdateSource, makeWindowsUpdateSource, hostedUpdateSource, startMacForegroundInstallation, macStartupUpdateOperation, MAC_INSTALL_PREPARED_UPDATE_ARG } from "@magnitudedev/daemon-management/application-update"
 import { PreparedUpdateInstaller, reconcilePreparedUpdate, recordStartupFailure, installPreparedUpdate, UpdateHardwareSource, updateHardwareFromService, type UpdateInstallationIntent } from "@magnitudedev/daemon-management/application-update"
 import { isNewerVersion } from "@magnitudedev/release"
 import { LINUX_DESKTOP_EXECUTABLE_PATH } from "@magnitudedev/release/executables"
@@ -250,6 +250,10 @@ const program = Effect.scoped(Effect.gen(function* () {
           return unavailableApplicationUpdate("Installing", "Completing the prepared application update.")
         }
       }
+      const external = yield* readExternalInstallation({ platform: process.platform, layout: "Desktop", resources: process.resourcesPath, version: app.getVersion() }).pipe(
+        Effect.provide(NodeContext.layer))
+      if (Option.isSome(external)) return yield* initializeExternalApplicationUpdate(external.value, dataDir, app.getVersion()).pipe(
+        Effect.provideService(ApplicationUpdateSource, platform.source), Effect.provideService(PreparedUpdateStore, store), Effect.provide(NodeContext.layer))
       // A downloaded update waits for Restart; launch never installs it.
       const pending = yield* reconcilePreparedUpdate(app.getVersion()).pipe(Effect.provideService(PreparedUpdateStore, store))
       return yield* makeApplicationUpdate(pending, {
