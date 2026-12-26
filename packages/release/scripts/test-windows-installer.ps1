@@ -1,3 +1,4 @@
+param([ValidateSet('scoop', 'winget')][string[]]$PackageManagers = @())
 $ErrorActionPreference = 'Stop'
 $packageRoot = Split-Path -Parent $PSScriptRoot
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $packageRoot '..\..'))
@@ -36,6 +37,10 @@ try {
   & bun (Join-Path $PSScriptRoot 'acceptance\build-windows-installer-fixture.ts')
   if ($LASTEXITCODE -ne 0) { throw 'Production NSIS fixture compilation failed' }
   & (Join-Path $PSScriptRoot 'acceptance\test-windows-installer-fixture.ps1') -Root $testRoot
+  & (Join-Path $PSScriptRoot 'acceptance\test-windows-update-owner.ps1') -Root $testRoot
+  # Each named package manager must be on this machine. For winget, turn off SmartScreen and the downloaded-file warning first:
+  # they wait for a person to accept these unsigned installers.
+  if ($PackageManagers) { & (Join-Path $PSScriptRoot 'acceptance\test-windows-package-managers.ps1') -Root $testRoot -Managers $PackageManagers }
 } finally {
   $env:MAGNITUDE_DEV_DATA_DIR = $previousDataDirectory
   $env:MAGNITUDE_DESKTOP_STATE_DIR = $previousStateDirectory

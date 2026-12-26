@@ -45,8 +45,14 @@ removing the cask, returns updates to the app. The Homebrew cask therefore does 
 `auto_updates`, so `brew upgrade` includes it. Linux packages keep the built-in updater, which
 already installs through the system package manager.
 
-The behaviour is covered by unit tests. Installing and upgrading through each published channel has
-not been tested yet.
+The behaviour is covered by unit tests. On Windows Server 2025 x64, setup, Scoop and winget have also
+installed, upgraded and removed small unsigned test installers built from the production setup script,
+using the generated manifests with only the download address changed. On a machine with those tools,
+`packages/release/scripts/test-windows-installer.ps1 -PackageManagers scoop,winget` repeats this.
+CI runs the same script without `-PackageManagers`, so it does not cover Scoop or winget.
+
+Not tested yet: the signed release installers, Windows ARM64, Homebrew, and installing from a
+published winget, Scoop or Homebrew listing.
 
 ## Offline installation
 
