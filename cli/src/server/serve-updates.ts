@@ -8,7 +8,7 @@ import { type ApplicationRuntime, type ApplicationProfile, PreparedUpdateStore, 
   acquireApplicationMaintenance, nativeHostLayer, standaloneInstallationRoot, unixPrivateFilePermissions, windowsPrivateFilePermissions, recoverWindowsUpdateDirectory, nodeTerminalCommand, linuxInstallationLockHeldByOthers } from "@magnitudedev/daemon-management/desktop-native"
 import { ApplicationUpdateSource, makeInstalledUpdatePreparation, makeApplicationUpdate,
   reconcilePreparedUpdate, unavailableApplicationUpdate, completeLinuxForegroundUpdate, prepareMacForegroundStartup,
-  startMacForegroundInstallation, recordStartupFailure, initializeExternalApplicationUpdate, externalUpdateVersions, externalUpdateNotice, type ExternalInstallation,
+  startMacForegroundInstallation, recordStartupFailure, initializeExternalApplicationUpdate, externalUpdateVersions, externalUpdateNotice, readExternalInstallation, type ExternalInstallation,
   completeStandaloneUpdate, nativeStandaloneCodeVerifier, readInstalledUpdateConfiguration,
   type ApplicationUpdate } from "@magnitudedev/daemon-management/application-update"
 import { bundledWindowsNative } from "@magnitudedev/daemon-management/bun"
@@ -39,6 +39,26 @@ const preparation = (runtime: Extract<ApplicationRuntime, { _tag: "Installed" }>
     dataDirectory: profile.dataDirectory, version: CLI_VERSION, osVersion: yield* osVersion(platform), platform,
     architecture: yield* architectureOf(process.arch), isolated: profile.isolated, owner })
 })
+
+/** How this server gets newer versions, decided once as it starts. */
+export type ServeUpdatePolicy =
+  /** `WhenIdle` installs downloads by itself; `OnRequest` leaves a download for a person to install. A development build has neither. */
+  | { readonly _tag: "Own"; readonly install: "WhenIdle" | "OnRequest" | "Never" }
+  | { readonly _tag: "External"; readonly installation: ExternalInstallation }
+  /** Who updates it could not be read: it serves, but never updates itself. */
+  | { readonly _tag: "Off"; readonly message: string }
+
+export const readServeUpdatePolicy = (runtime: ApplicationRuntime, platform: NodeJS.Platform): Effect.Effect<ServeUpdatePolicy, never, FileSystem.FileSystem> =>
+  runtime._tag === "Development" ? Effect.succeed({ _tag: "Own", install: "Never" })
+    : readExternalInstallation({ platform, layout: runtime.layout, resources: runtime.resourcesDirectory, version: CLI_VERSION }).pipe(
+      Effect.match({
+        onFailure: ({ message }): ServeUpdatePolicy => ({ _tag: "Off", message }),
+        onSuccess: Option.match({
+          onSome: (installation): ServeUpdatePolicy => ({ _tag: "External", installation }),
+          // Installing over a Windows desktop installation needs this process gone.
+          onNone: (): ServeUpdatePolicy => ({ _tag: "Own", install: platform === "win32" && runtime.layout === "Desktop" ? "OnRequest" : "WhenIdle" }),
+        }),
+      }))
 
 /** Acquired by the headless owner after native admission, before it starts service work. */
 export const initializeServeUpdates = (runtime: ApplicationRuntime, profile: ApplicationProfile, addon: string, owner: UpdateOwner) => Effect.gen(function* () {

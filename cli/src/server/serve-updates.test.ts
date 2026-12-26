@@ -1,11 +1,15 @@
+import { BunContext } from "@effect/platform-bun"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Duration, Effect, Fiber, Option, Stream, TestClock, TestContext } from "effect"
 import { describe, expect, it } from "vitest"
-import type { PreparedUpdate, PreparedUpdateStore, UnattendedHold } from "@magnitudedev/daemon-management/desktop-native"
+import type { ApplicationRuntime, PreparedUpdate, PreparedUpdateStore, UnattendedHold } from "@magnitudedev/daemon-management/desktop-native"
 import type { UpdateOutcome } from "@magnitudedev/release/hosted-update"
 import type { ApplicationUpdate } from "@magnitudedev/daemon-management/application-update"
 import type { ApplicationUpdateState } from "@magnitudedev/sdk/desktop-host"
 import { CLI_VERSION } from "../version"
-import { announceAvailableUpdates, announceFailedUpdates, IdleInstallationSystem, makeAvailableNotice, makeDownloadedNotice, makeIdleInstallation } from "./serve-updates"
+import { announceAvailableUpdates, announceFailedUpdates, IdleInstallationSystem, makeAvailableNotice, makeDownloadedNotice, makeIdleInstallation, readServeUpdatePolicy } from "./serve-updates"
 
 const release = { version: "99.0.0", bytes: 1, sha256: "a".repeat(64), signature: "A".repeat(86) + "==" }
 const updatesIn = (...transfers: ApplicationUpdateState["transfer"][]) => ({
@@ -57,6 +61,33 @@ const harness = (options: {
   return { events, notices, run, outcome: () => outcome, hold: () => hold, pending: () => pending,
     markReported: Effect.sync(() => { outcome = Option.none() }) }
 }
+
+describe("how a server gets newer versions", () => {
+  const installed = (layout: "Desktop" | "Standalone", resourcesDirectory = "/missing/Magnitude.app/Contents/Resources") =>
+    ({ _tag: "Installed", layout, resourcesDirectory }) as Extract<ApplicationRuntime, { _tag: "Installed" }>
+  const policy = (runtime: ApplicationRuntime, platform: NodeJS.Platform) =>
+    Effect.runPromise(readServeUpdatePolicy(runtime, platform).pipe(Effect.provide(BunContext.layer)))
+
+  it("installs its own updates, except a development build", async () => {
+    expect(await policy(installed("Standalone"), "darwin")).toEqual({ _tag: "Own", install: "WhenIdle" })
+    expect(await policy(installed("Standalone"), "win32")).toEqual({ _tag: "Own", install: "WhenIdle" })
+    expect(await policy(installed("Desktop"), "linux")).toEqual({ _tag: "Own", install: "WhenIdle" })
+    expect(await policy({ _tag: "Development", repository: "/repository" }, "win32")).toEqual({ _tag: "Own", install: "Never" })
+  })
+  it("leaves updates to the image it runs from", async () => {
+    const resources = await mkdtemp(join(tmpdir(), "magnitude-serve-policy-"))
+    try {
+      await writeFile(join(resources, "update-package.json"), JSON.stringify({ format: "docker" }))
+      expect(await policy(installed("Desktop", resources), "linux")).toMatchObject({ _tag: "External", installation: { updater: "docker" } })
+    } finally { await rm(resources, { recursive: true, force: true }) }
+  })
+  // The registry can't be queried here, nor can a missing app be matched to Homebrew's record.
+  it.skipIf(process.platform === "win32")("keeps serving with updates off when their owner can't be read", async () => {
+    for (const platform of ["win32", "darwin"] as const) {
+      expect(await policy(installed("Desktop"), platform)).toMatchObject({ _tag: "Off", message: expect.stringContaining("Updates are off") })
+    }
+  })
+})
 
 describe("install when idle", () => {
   it("installs at an idle point and records applied before replacing the process", async () => {

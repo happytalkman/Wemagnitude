@@ -3,15 +3,15 @@ import { FetchHttpClient, FileSystem } from "@effect/platform"
 import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { BunContext } from "@effect/platform-bun"
-import { Deferred, Effect, Either, Layer, Option, Ref, Runtime, Schema } from "effect"
+import { Deferred, Effect, Layer, Option, Ref, Runtime, Schema } from "effect"
 import { BunSqliteDriverLayer } from "@magnitudedev/storage/sqlite/bun"
 import { bundledWindowsNative } from "@magnitudedev/daemon-management/bun"
 import { applicationNativeHostPath, applicationOwnershipHeld, applicationStateDirectory, holdContainerData, makeUnixProcessContinuation, nativeHostLayer, observeApplicationOwner, resolveApplicationProfile,
   isLegacyServerMarked, NativeHost, resolveInstalledApplicationRuntime, resolveServiceProxyEnvironment, runHeadlessApplication, selectProxyForUrl, servicePortBound, servicePortLingering, servingBlocker, type ApplicationRuntime } from "@magnitudedev/daemon-management/desktop-native"
-import { readExternalInstallation, unavailableApplicationUpdate } from "@magnitudedev/daemon-management/application-update"
+import { unavailableApplicationUpdate } from "@magnitudedev/daemon-management/application-update"
 import { isDevelopmentBuild } from "../runtime/environment"
 import { CLI_VERSION } from "../version"
-import { announceAvailableUpdates, announceFailedUpdates, idleInstallationSystem, initializeExternalUpdates, initializeServeUpdates, makeAvailableNotice, makeDownloadedNotice, makeIdleInstallation, makeExternalNotice, prepareServeStartup } from "../server/serve-updates"
+import { announceAvailableUpdates, announceFailedUpdates, idleInstallationSystem, initializeExternalUpdates, initializeServeUpdates, makeAvailableNotice, makeDownloadedNotice, makeIdleInstallation, makeExternalNotice, prepareServeStartup, readServeUpdatePolicy } from "../server/serve-updates"
 import { recordResidentModels, recordResidentModelsBestEffort, resumeResidentModels } from "../server/model-resumption"
 import { isContainer, renderNodeHint, requireWritableDataDirectory, unopenableRenderNodes } from "../server/container"
 import { resolveServeOwner } from "../server/serve-owner"
@@ -38,12 +38,7 @@ export const runServe = () => Effect.runPromise(Effect.scoped(Effect.gen(functio
     + "Its service converts it when it next starts: `sudo systemctl restart magnitude`." })
   const profile = resolveApplicationProfile({ runtime, home: homedir(), platform: process.platform, acceptance: false, environment: process.env })
   const container = yield* isContainer(runtime)
-  // A server whose update owner can't be read still serves; it only never updates itself.
-  const updateOwner = runtime._tag === "Installed"
-    ? yield* readExternalInstallation({ platform: process.platform, layout: runtime.layout, resources: runtime.resourcesDirectory, version: CLI_VERSION }).pipe(Effect.either)
-    : Either.right(Option.none())
-  const external = Option.flatten(Either.getRight(updateOwner))
-  const updatesItself = Either.isRight(updateOwner) && Option.isNone(external)
+  const updatePolicy = yield* readServeUpdatePolicy(runtime, process.platform)
   if (container) yield* requireWritableDataDirectory(profile.dataDirectory)
   const stateDirectory = yield* applicationStateDirectory({ platform: process.platform, dataDirectory: profile.dataDirectory, override: Option.fromNullable(process.env.MAGNITUDE_DESKTOP_STATE_DIR) })
   const addon = applicationNativeHostPath(runtime, process.platform, process.arch)
@@ -51,13 +46,11 @@ export const runServe = () => Effect.runPromise(Effect.scoped(Effect.gen(functio
   const ready = yield* Ref.make(false)
   const notify = (line: string) => Effect.sync(() => { process.stderr.write(`${line}\n`) })
   if (container) yield* Effect.forEach(yield* unopenableRenderNodes(), node => notify(renderNodeHint(node)))
-  // `serve` installs downloaded updates at idle points when it may install unattended. A Windows desktop
-  // installation only prepares them; an installation something else updates never downloads one.
-  const idle = runtime._tag === "Installed" && (process.platform !== "win32" || runtime.layout === "Standalone") && updatesItself
+  const idle = runtime._tag === "Installed" && updatePolicy._tag === "Own" && updatePolicy.install === "WhenIdle"
     ? Option.some(yield* makeIdleInstallation.pipe(Effect.provide(idleInstallationSystem({ runtime, profile, stateDirectory, addon, owner, notify }))))
     : Option.none()
   const updateHooks = Option.isSome(idle) ? { installWhenIdle: idle.value.installWhenIdle, startupFailed: idle.value.startupFailed }
-    : runtime._tag === "Installed" && updatesItself ? { updateReady: yield* makeDownloadedNotice(notify) } : {}
+    : updatePolicy._tag === "Own" && updatePolicy.install === "OnRequest" ? { updateReady: yield* makeDownloadedNotice(notify) } : {}
   const windowsProxyResolver = process.platform === "win32"
     ? (probeHttpUrl: string, probeHttpsUrl: string) => NativeHost.pipe(
         Effect.flatMap(native => native.resolveWindowsSystemProxy
@@ -87,10 +80,10 @@ export const runServe = () => Effect.runPromise(Effect.scoped(Effect.gen(functio
     ))
     : Layer.empty
   const availableNotice = yield* makeAvailableNotice(notify, runtime._tag === "Installed" && runtime.layout === "Standalone")
-  const initializeUpdates = (Either.isLeft(updateOwner)
-    ? notify(updateOwner.left.message).pipe(Effect.as(unavailableApplicationUpdate("SetupFailed", updateOwner.left.message)))
-    : runtime._tag === "Installed" && Option.isSome(external)
-    ? initializeExternalUpdates(external.value, runtime, profile, addon, owner, yield* makeExternalNotice(notify, external.value))
+  const initializeUpdates = (updatePolicy._tag === "Off"
+    ? notify(updatePolicy.message).pipe(Effect.as(unavailableApplicationUpdate("SetupFailed", updatePolicy.message)))
+    : runtime._tag === "Installed" && updatePolicy._tag === "External"
+    ? initializeExternalUpdates(updatePolicy.installation, runtime, profile, addon, owner, yield* makeExternalNotice(notify, updatePolicy.installation))
     : initializeServeUpdates(runtime, profile, addon, owner).pipe(Effect.tap(updates => Effect.all([
         announceAvailableUpdates(updates, availableNotice),
         announceFailedUpdates(updates, notify),
@@ -148,7 +141,7 @@ export const runServe = () => Effect.runPromise(Effect.scoped(Effect.gen(functio
       runtime, profile, stateDirectory, home: homedir(), environment: proxyResolution.environment,
       prepareStartup: prepareServeStartup(runtime, profile, stateDirectory).pipe(
         Effect.provide(process.platform === "win32" ? bundledWindowsNative.host : nativeHostLayer(addon))),
-      initializeUpdates, ...(Option.isSome(external) ? { external: external.value } : {}),
+      initializeUpdates, ...(updatePolicy._tag === "External" ? { external: updatePolicy.installation } : {}),
       currentVersion: CLI_VERSION,
       ...updateHooks,
       stopping: reason => Effect.sync(() => { process.stderr.write(reason === "DesktopTakeover"
